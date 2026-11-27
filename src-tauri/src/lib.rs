@@ -1,6 +1,7 @@
 mod error;
 mod files;
 mod paths;
+mod recent;
 mod search;
 mod settings;
 mod state;
@@ -16,6 +17,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::files::{FileDoc, SaveResult};
 use crate::search::GrepResponse;
 use crate::settings::AppSettings;
+use crate::recent::RecentFile;
 use crate::state::{AppState, RootEntry};
 use crate::tree::TreeNode;
 
@@ -24,6 +26,13 @@ use crate::tree::TreeNode;
 struct InfoResponse {
     roots: Vec<RootEntry>,
     active: Vec<String>,
+    recent: Vec<RecentFile>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentResponse {
+    recent: Vec<RecentFile>,
 }
 
 #[derive(Serialize)]
@@ -65,10 +74,14 @@ fn sync_watchers(app: &AppHandle) {
 
 #[tauri::command]
 fn info(state: State<'_, AppState>) -> ApiResult<InfoResponse> {
-    let config = state.config.lock().map_err(|_| ApiError::new("state", "lock"))?;
+    let (roots, active) = {
+        let config = state.config.lock().map_err(|_| ApiError::new("state", "lock"))?;
+        (config.list(), config.active_ids())
+    };
     Ok(InfoResponse {
-        roots: config.list(),
-        active: config.active_ids(),
+        roots,
+        active,
+        recent: state.recent(),
     })
 }
 
@@ -102,6 +115,20 @@ fn root_set_active(
     };
     sync_watchers(&app);
     Ok(RootsResponse { roots, active: ids })
+}
+
+#[tauri::command]
+fn root_set_search(
+    state: State<'_, AppState>,
+    id: String,
+    search: bool,
+) -> ApiResult<RootsResponse> {
+    let (roots, active) = {
+        let mut config = state.config.lock().map_err(|_| ApiError::new("state", "lock"))?;
+        config.set_search(&id, search)?;
+        (config.list(), config.active_ids())
+    };
+    Ok(RootsResponse { roots, active })
 }
 
 #[tauri::command]
@@ -311,6 +338,12 @@ fn restore_entry(
 }
 
 #[tauri::command]
+fn recent_set(state: State<'_, AppState>, items: Vec<RecentFile>) -> ApiResult<RecentResponse> {
+    let recent = state.set_recent(items)?;
+    Ok(RecentResponse { recent })
+}
+
+#[tauri::command]
 fn settings_get(state: State<'_, AppState>) -> ApiResult<SettingsResponse> {
     Ok(SettingsResponse {
         settings: state.settings()?,
@@ -339,6 +372,7 @@ pub fn run() {
             info,
             root_add,
             root_set_active,
+            root_set_search,
             root_remove,
             tree,
             read_file,
@@ -356,6 +390,7 @@ pub fn run() {
             trash_list,
             trash_purge,
             restore_entry,
+            recent_set,
             settings_get,
             settings_set
         ])

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { rankFuzzy } from '../../shared/fuzzy'
 import type { GrepFile, RelPath, RootEntry, RootedPath } from '../../shared/types'
 import { api } from '../api'
+import { interleaveGroups } from '../lib/palette'
 import { highlightSegments, rootedPath } from '../lib/paths'
 import { rowClassName, rowLeading, rowMoveIndex, rowView } from '../lib/row'
 import { createSelection } from '../lib/selection'
@@ -156,33 +157,22 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
 
   const entries = useMemo<Entry[]>(() => {
     if (mode === 'files') {
-      const choices = roots.flatMap(({ root, files }) =>
+      const groups = roots.map(({ root, files }) =>
         files.map((path) => ({ rootId: root.id, path, label: labelFor(root, path) })),
       )
-      if (!query.trim()) {
-        return choices.slice(0, 80).map((choice) => ({
-          kind: 'file' as const,
-          key: `file:${choice.rootId}:${choice.path}`,
-          ...choice,
-          indices: [],
-        }))
-      }
-      return rankFuzzy(
-        query,
-        choices.map((choice) => choice.label),
-        80,
-      ).flatMap((result) => {
-        const choice = choices.find((entry) => entry.label === result.path)
-        if (!choice) return []
-        return [
-          {
-            kind: 'file' as const,
-            key: `file:${choice.rootId}:${choice.path}`,
-            ...choice,
-            indices: result.indices,
-          },
-        ]
-      })
+      const ranked = query.trim()
+        ? rankFuzzy(query, groups.flat(), (choice) => choice.label, 80)
+        : interleaveGroups(groups, 80).map((choice) => ({
+            item: choice,
+            score: 0,
+            indices: [] as number[],
+          }))
+      return ranked.map(({ item, indices }) => ({
+        kind: 'file' as const,
+        key: `file:${item.rootId}:${item.path}`,
+        ...item,
+        indices,
+      }))
     }
 
     const out: Entry[] = []

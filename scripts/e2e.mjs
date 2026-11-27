@@ -115,6 +115,10 @@ async function main() {
   fs.rmSync(vault, { recursive: true, force: true })
   fs.rmSync(second, { recursive: true, force: true })
   fs.rmSync(config, { force: true })
+  fs.rmSync(
+    path.join(path.dirname(config), `${path.basename(config, path.extname(config))}-recent.json`),
+    { force: true },
+  )
 
   if (!checks.length) throw new Error('the self-test report has no shortcut checks')
   if (failed) throw new Error(`${failed} shortcut check(s) failed`)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiError, createDesktopApi, normalizeApiError, type ApiClient } from './api'
 import { defaultAppSettings } from './lib/settings'
-import { absPath, relPath } from './lib/paths'
+import { absPath, relPath, rootedPath } from './lib/paths'
 
 test('keeps a known error kind and its conflict details', () => {
   const error = normalizeApiError({
@@ -53,7 +53,7 @@ test('an absolute asset URL is not joined to the root', () => {
 })
 
 test('root commands keep their names and argument keys', async () => {
-  const root = { id: 'r1', name: 'Notes', path: '/vault' }
+  const root = { id: 'r1', name: 'Notes', path: '/vault', search: true }
   const roots = [root]
   const active = ['r1']
   const { client, calls } = createRecordingClient({
@@ -79,12 +79,24 @@ test('root commands keep their names and argument keys', async () => {
   assert.deepEqual(removed, { roots: [], active: [] })
 })
 
+test('root search keeps the command name and argument keys', async () => {
+  const root = { id: 'r1', name: 'Notes', path: '/vault', search: false }
+  const { client, calls } = createRecordingClient({
+    root_set_search: { roots: [root], active: ['r1'] },
+  })
+  const api = createDesktopApi(client)
+
+  const result = await api.setRootSearch('r1', false)
+  assert.deepEqual(calls[0], { command: 'root_set_search', args: { id: 'r1', search: false } })
+  assert.deepEqual(result, { roots: [root], active: ['r1'] })
+})
+
 test('file reading, writing and export keep their names and argument keys', async () => {
   const node = { name: 'a.md', path: 'notes/a.md', type: 'file', size: 4, mtime: 1 }
   const doc = { path: 'notes/a.md', content: 'text', mtime: 1, size: 4 }
   const saved = { path: 'notes/a.md', mtime: 2, size: 4 }
   const { client, calls } = createRecordingClient({
-    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault' }], active: ['r1'] },
+    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault', search: true }], active: ['r1'], recent: [] },
     tree: [node],
     read_file: doc,
     write_file: saved,
@@ -212,9 +224,21 @@ test('search and settings keep their names and argument keys', async () => {
   assert.deepEqual(calls[3], { command: 'settings_set', args: { settings } })
 })
 
+test('recent files keep the command name and argument keys', async () => {
+  const recent = [{ rootId: 'r1', path: 'notes/a.md' }]
+  const { client, calls } = createRecordingClient({ recent_set: { recent } })
+  const api = createDesktopApi(client)
+
+  assert.deepEqual(await api.saveRecents([rootedPath('r1', relPath('notes/a.md'))]), recent)
+  assert.deepEqual(calls[0], {
+    command: 'recent_set',
+    args: { items: [{ rootId: 'r1', path: 'notes/a.md' }] },
+  })
+})
+
 test('open and asset URLs resolve against their root', async () => {
   const { client, calls } = createRecordingClient({
-    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault/' }], active: ['r1'] },
+    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault/', search: true }], active: ['r1'], recent: [] },
     open_path: null,
     open_url: null,
   })

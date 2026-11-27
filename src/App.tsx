@@ -24,6 +24,7 @@ import logoUrl from './assets/logo.png'
 import { fileType, formatKind } from './lib/fileType'
 import { formatRelativeTime } from './lib/format'
 import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, remapPath, rootedKey, rootedPath } from './lib/paths'
+import { searchableRoots } from './lib/searchRoots'
 import { editorSettingsFromApp } from './lib/vimConfig'
 import { isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
 import { appShortcutAllowed } from './lib/keyboard'
@@ -125,6 +126,9 @@ export default function App() {
 
   const recentsRef = useRef(recents)
   recentsRef.current = recents
+  const recentsSavedRef = useRef('')
+  const recentsReadyRef = useRef(false)
+  const recentsSaveRef = useRef<Promise<void>>(Promise.resolve())
 
   const cycleRef = useRef(cycle)
   cycleRef.current = cycle
@@ -173,6 +177,10 @@ export default function App() {
     () => roots.filter((root) => activeRootIds.includes(root.id)),
     [roots, activeRootIds],
   )
+  const searchRoots = useMemo(
+    () => searchableRoots(roots, activeRootIds),
+    [roots, activeRootIds],
+  )
   const rootApis = useMemo(
     () => new Map(roots.map((root) => [root.id, api.forRoot(root.id)])),
     [roots],
@@ -183,11 +191,11 @@ export default function App() {
   )
   const paletteRoots = useMemo(
     () =>
-      activeRoots.map((root) => ({
+      searchRoots.map((root) => ({
         root,
         files: collectFiles(trees[root.id] ?? []),
       })),
-    [activeRoots, trees],
+    [searchRoots, trees],
   )
   const focusedRoot = activeRoots.find((root) => root.id === focusedRootId) ?? activeRoots[0] ?? null
   const currentDir = focusedRoot ? currentDirs[focusedRoot.id] ?? relPath('') : relPath('')
@@ -198,6 +206,9 @@ export default function App() {
       const info = await api.info()
       setRoots(info.roots)
       setActiveRootIds(info.active)
+      recentsReadyRef.current = true
+      recentsSavedRef.current = info.recent.map(rootedKey).join('\u0000')
+      setRecents(info.recent)
     } catch {
       return
     } finally {
@@ -638,6 +649,14 @@ export default function App() {
       setTreeTick((value) => value + 1)
     },
     [refreshInfo, confirmSave, session],
+  )
+
+  const setRootSearch = useCallback(
+    async (id: string, search: boolean) => {
+      await api.setRootSearch(id, search)
+      await refreshInfo()
+    },
+    [refreshInfo],
   )
 
   const addRootFolder = useCallback(
@@ -1438,6 +1457,21 @@ export default function App() {
   }, [doc, scratch])
 
   useEffect(() => {
+    if (!recentsReadyRef.current) return
+    const key = recents.map(rootedKey).join('\u0000')
+    if (key === recentsSavedRef.current) return
+    recentsSavedRef.current = key
+    const next = recents
+    recentsSaveRef.current = recentsSaveRef.current
+      .catch(() => undefined)
+      .then(() => api.saveRecents(next))
+      .then(() => undefined)
+      .catch(() => {
+        recentsSavedRef.current = ''
+      })
+  }, [recents])
+
+  useEffect(() => {
     if (!copiedAt) return
     const timer = setTimeout(() => setCopiedAt(0), 1600)
     return () => clearTimeout(timer)
@@ -1948,6 +1982,7 @@ export default function App() {
                 settings={settings}
                 settingsPath={settingsPath}
                 onSetActive={setRootActive}
+                onSetSearch={setRootSearch}
                 onAdd={addRootFolder}
                 onRemove={removeRootFolder}
                 onSettingsChange={updateSettings}

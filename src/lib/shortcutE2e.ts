@@ -213,6 +213,53 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return 'root visibility toggles the root rows'
   })
 
+  await record('roots.search', async () => {
+    const gear = document.querySelector<HTMLButtonElement>('.sidebar-actions button[title="Settings"]')
+    if (!gear) throw new Error('settings button is missing')
+    gear.click()
+    const settings = await waitFor<HTMLElement>('.settings')
+    const toggle = await waitFor<HTMLInputElement>('input[aria-label="Include B in search"]')
+    if (!toggle.checked) throw new Error('the second root should start searchable')
+    toggle.click()
+    await wait(400)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+
+    press(treeScroll(), 'e', { ctrlKey: true })
+    const palette = await waitFor<HTMLElement>('.palette')
+    const input = palette.querySelector<HTMLInputElement>('.palette-input')
+    if (!input) throw new Error('file palette did not open')
+    setInput(input, 'second')
+    await wait(150)
+    if (palette.querySelectorAll('.palette-item').length !== 0) {
+      throw new Error('search still lists a file from the excluded root')
+    }
+    press(input, 'Escape')
+    await waitGone('.palette')
+
+    gear.click()
+    const reopened = await waitFor<HTMLElement>('.settings')
+    const restore = await waitFor<HTMLInputElement>('input[aria-label="Include B in search"]')
+    if (restore.checked) throw new Error('the search switch did not stay off')
+    restore.click()
+    await wait(400)
+    press(reopened, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+
+    press(treeScroll(), 'e', { ctrlKey: true })
+    const again = await waitFor<HTMLElement>('.palette')
+    const againInput = again.querySelector<HTMLInputElement>('.palette-input')
+    if (!againInput) throw new Error('file palette did not open')
+    setInput(againInput, 'second')
+    await wait(150)
+    if (again.querySelectorAll('.palette-item').length === 0) {
+      throw new Error('search did not list the included root again')
+    }
+    press(againInput, 'Escape')
+    await waitGone('.palette')
+    return 'root search toggles the finder results'
+  })
+
   await record('app.focusTree', async () => {
     await openFile('note.md')
     const content = await ensureEditMode()

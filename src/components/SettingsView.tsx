@@ -27,6 +27,7 @@ interface Props {
   settings: AppSettings
   settingsPath: AbsPath
   onSetActive: (id: string, active: boolean) => Promise<void>
+  onSetSearch: (id: string, search: boolean) => Promise<void>
   onAdd: (path: AbsPath, name?: string) => Promise<void>
   onRemove: (id: string) => Promise<void>
   onSettingsChange: (settings: AppSettings) => void
@@ -110,6 +111,7 @@ export function SettingsView({
   settings,
   settingsPath,
   onSetActive,
+  onSetSearch,
   onAdd,
   onRemove,
   onSettingsChange,
@@ -412,15 +414,38 @@ export function SettingsView({
                       </div>
                     </div>
                     <div className="root-actions">
-                      <label className="switch" title={active ? 'Hide from the file tree' : 'Show in the file tree'}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Show ${root.name} in the file tree`}
-                          checked={active}
-                          disabled={busy}
-                          onChange={() => void run(() => onSetActive(root.id, !active))}
-                        />
-                        <span className="switch-track" />
+                      <label className="root-toggle" title="Show this folder in the file tree">
+                        <span className="root-toggle-label">Tree</span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            aria-label={`Show ${root.name} in the file tree`}
+                            checked={active}
+                            disabled={busy}
+                            onChange={() => void run(() => onSetActive(root.id, !active))}
+                          />
+                          <span className="switch-track" />
+                        </span>
+                      </label>
+                      <label
+                        className={`root-toggle ${active ? '' : 'disabled'}`}
+                        title={
+                          active
+                            ? 'Include this folder in the file finder and content search'
+                            : 'Turn on the Tree switch to search this folder'
+                        }
+                      >
+                        <span className="root-toggle-label">Search</span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            aria-label={`Include ${root.name} in search`}
+                            checked={root.search}
+                            disabled={busy || !active}
+                            onChange={() => void run(() => onSetSearch(root.id, !root.search))}
+                          />
+                          <span className="switch-track" />
+                        </span>
                       </label>
                       <button
                         type="button"

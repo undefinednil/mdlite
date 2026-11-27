@@ -10,15 +10,23 @@ use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
 use crate::paths::lexical;
+use crate::recent::{self, RecentFile};
 use crate::settings::AppSettings;
 
 const APP_ID: &str = "dev.mdlite.app";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RootEntry {
     pub id: String,
     pub name: String,
     pub path: String,
+    #[serde(default = "default_true")]
+    pub search: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn deserialize_active<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -61,6 +69,7 @@ impl Default for Config {
 
 pub struct AppState {
     pub config: Mutex<Config>,
+    pub recents: Mutex<Vec<RecentFile>>,
     pub watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
 }
 
@@ -110,6 +119,45 @@ pub fn config_path() -> PathBuf {
                 .join("mdlite")
                 .join("mdlite.json")
         })
+}
+
+/// Replace a JSON file in one step: temporary file, sync, rename, owner-only on Unix.
+pub(crate) fn write_atomic(path: &Path, raw: &str) -> ApiResult<()> {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let name = path
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "mdlite.json".to_string());
+    let temp = path.with_file_name(format!("{name}.{}.tmp", Uuid::new_v4()));
+
+    let result: std::io::Result<()> = (|| {
+        let mut file = fs::File::create(&temp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(raw.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, &path)?;
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            if let Ok(directory) = fs::File::open(parent) {
+                directory.sync_all().ok();
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(error) = result {
+        fs::remove_file(&temp).ok();
+        return Err(ApiError::io(&error));
+    }
+    Ok(())
 }
 
 fn import_paths() -> Vec<PathBuf> {
@@ -169,6 +217,7 @@ fn seed_root() -> Option<RootEntry> {
         id: Uuid::new_v4().to_string(),
         name,
         path: path.to_string_lossy().to_string(),
+        search: true,
     })
 }
 
@@ -245,42 +294,7 @@ impl Config {
     pub fn persist(&self) -> ApiResult<()> {
         let raw = serde_json::to_string_pretty(self)
             .map_err(|error| ApiError::new("state", error.to_string()))?;
-        let path = config_path();
-        let path = fs::canonicalize(&path).unwrap_or(path);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let name = path
-            .file_name()
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_else(|| "mdlite.json".to_string());
-        let temp = path.with_file_name(format!("{name}.{}.tmp", Uuid::new_v4()));
-
-        let result: std::io::Result<()> = (|| {
-            let mut file = fs::File::create(&temp)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
-            }
-            file.write_all(raw.as_bytes())?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temp, &path)?;
-            #[cfg(unix)]
-            if let Some(parent) = path.parent() {
-                if let Ok(directory) = fs::File::open(parent) {
-                    directory.sync_all().ok();
-                }
-            }
-            Ok(())
-        })();
-
-        if let Err(error) = result {
-            fs::remove_file(&temp).ok();
-            return Err(ApiError::io(&error));
-        }
-        Ok(())
+        write_atomic(&config_path(), &raw)
     }
 
     pub fn active_ids(&self) -> Vec<String> {
@@ -306,6 +320,22 @@ impl Config {
             ids.push(id.to_string());
         }
         next.active = Some(ids);
+        next.persist()?;
+        *self = next;
+        Ok(())
+    }
+
+    pub fn set_search(&mut self, id: &str, search: bool) -> ApiResult<()> {
+        let mut next = self.clone();
+        let index = next
+            .roots
+            .iter()
+            .position(|root| root.id == id)
+            .ok_or_else(|| ApiError::not_found("unknown root"))?;
+        if next.roots[index].search == search {
+            return Ok(());
+        }
+        next.roots[index].search = search;
         next.persist()?;
         *self = next;
         Ok(())
@@ -345,6 +375,7 @@ impl Config {
                         .unwrap_or_else(|| resolved_string.clone())
                 }),
             path: resolved_string,
+            search: true,
         };
         next.roots.push(root.clone());
         let mut active = next.active_ids();
@@ -378,8 +409,48 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             config: Mutex::new(Config::load()),
+            recents: Mutex::new(recent::load()),
             watchers: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn recent(&self) -> Vec<RecentFile> {
+        let known = {
+            let Ok(config) = self.config.lock() else {
+                return Vec::new();
+            };
+            config
+                .roots
+                .iter()
+                .map(|root| root.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let Ok(recents) = self.recents.lock() else {
+            return Vec::new();
+        };
+        recent::normalize(recents.clone(), &known)
+    }
+
+    pub fn set_recent(&self, items: Vec<RecentFile>) -> ApiResult<Vec<RecentFile>> {
+        let known = {
+            let config = self
+                .config
+                .lock()
+                .map_err(|_| ApiError::new("state", "lock"))?;
+            config
+                .roots
+                .iter()
+                .map(|root| root.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let next = recent::normalize(items, &known);
+        recent::save(&next)?;
+        let mut recents = self
+            .recents
+            .lock()
+            .map_err(|_| ApiError::new("state", "lock"))?;
+        *recents = next.clone();
+        Ok(next)
     }
 
     pub fn root_path(&self, id: &str) -> Option<PathBuf> {
@@ -439,6 +510,7 @@ mod tests {
         let config: Config = serde_json::from_str(raw).unwrap();
         assert_eq!(config.active, Some(vec!["a".to_string()]));
         assert_eq!(config.roots.len(), 1);
+        assert!(config.roots[0].search);
         assert!(config.settings.vim_enabled);
         assert!(config.settings.word_wrap);
         assert_eq!(config.settings.vim_leader, "Space");
@@ -549,6 +621,7 @@ mod tests {
                 id: "a".into(),
                 name: "notes".into(),
                 path: "/tmp/notes".into(),
+                search: true,
             }],
             active: Some(vec!["a".into()]),
             settings,
@@ -558,5 +631,25 @@ mod tests {
         assert_eq!(normalized.settings.line_numbers, "relative");
         assert_eq!(normalized.settings.tab_size, 1);
         assert_eq!(normalized.settings.indent_width, 8);
+    }
+
+    #[test]
+    fn roots_default_to_searchable_and_keep_an_explicit_false() {
+        let legacy: Config =
+            serde_json::from_str(r#"{"roots":[{"id":"a","name":"notes","path":"/tmp/a"}]}"#)
+                .unwrap();
+        assert!(legacy.roots[0].search);
+
+        let mut config = Config::default();
+        config.roots.push(RootEntry {
+            id: "a".into(),
+            name: "notes".into(),
+            path: "/tmp/a".into(),
+            search: false,
+        });
+        let raw = serde_json::to_string(&config).unwrap();
+        assert!(raw.contains("\"search\":false"));
+        let loaded: Config = serde_json::from_str(&raw).unwrap();
+        assert!(!loaded.roots[0].search);
     }
 }

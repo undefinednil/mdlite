@@ -2268,7 +2268,26 @@ kbd {
 
 .root-actions {
   display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.root-toggle {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.root-toggle.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.root-toggle .switch input:disabled {
+  cursor: default;
 }
 
 .settings-form {

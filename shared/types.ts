@@ -48,6 +48,7 @@ export interface RootEntry {
   id: string
   name: string
   path: AbsPath
+  search: boolean
 }
 
 export interface RootedPath {
@@ -58,6 +59,7 @@ export interface RootedPath {
 export interface InfoResponse {
   roots: RootEntry[]
   active: string[]
+  recent: RootedPath[]
 }
 
 export type LineNumberMode = 'off' | 'absolute' | 'relative'

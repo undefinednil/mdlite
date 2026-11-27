@@ -48,22 +48,23 @@ If a new operation is needed, add the command in Rust, register it in `generate_
 
 ## Commands
 
-There are 22 commands:
+There are 24 commands:
 
 | Group | Commands |
 |---|---|
-| Root folders | `info`, `root_add`, `root_set_active`, `root_remove` |
+| Root folders | `info`, `root_add`, `root_set_active`, `root_set_search`, `root_remove` |
 | Tree and reading | `tree`, `read_file` |
 | Writing | `write_file`, `save_text_file` |
 | File operations | `create_entry`, `rename_entry`, `transfer_entry`, `trash_entry`, `trash_list`, `trash_purge`, `restore_entry` |
 | Search | `search_grep` |
 | Media | `upload` |
 | Settings | `settings_get`, `settings_set` |
+| Recents | `recent_set` |
 | System | `open_path`, `reveal_path`, `open_url` |
 
 `tree` returns the whole root at once as nested nodes. The UI filters and sorts this snapshot in memory, which is why typing in the tree filter does not touch the disk.
 
-`tree`, `read_file`, `write_file`, `open_path`, `reveal_path`, `open_url`, `search_grep`, `upload` and the seven file operations are `#[tauri::command(async)]`. `save_text_file` is synchronous. The config-only commands (`info`, `root_add`, `root_set_active`, `root_remove`, `settings_get`, `settings_set`) are also synchronous.
+`tree`, `read_file`, `write_file`, `open_path`, `reveal_path`, `open_url`, `search_grep`, `upload` and the seven file operations are `#[tauri::command(async)]`. `save_text_file` is synchronous. The config-only commands (`info`, `root_add`, `root_set_active`, `root_set_search`, `root_remove`, `recent_set`, `settings_get`, `settings_set`) are also synchronous.
 
 Only three places accept an absolute path: `root_add` (folder from the native picker), `save_text_file` (export target) and `open_path` (hand a file to the operating system). Every other operation that touches a file takes a `rootId` and a root-relative path, looks up that root in the config, and resolves the path with `paths::safe_join`. A leading slash means the root on purpose. A command never guesses which root a path belongs to.
 
@@ -77,7 +78,7 @@ Only three places accept an absolute path: `root_add` (folder from the native pi
 
 **Dirty state.** `src/lib/session.ts` derives dirty once by comparing the draft with the document content, and the snapshot, the `settle` guard and the save check all read that value. `settle` calls `askSave`, which returns `save`, `discard` or `cancel`. The view runs it before switching file or folder, opening Settings or the trash, switching or removing a root, opening a temporary file, toggling edit to view and closing the window. `discard` resets the draft and closes the dialog. `cancel` or a failed save keeps the current view. There is no save on blur and no save timer.
 
-**Active roots.** The config keeps every root and an active set. `root_set_active` toggles one id, and `root_remove` removes a root without requiring a replacement; an empty root list is valid. The sidebar renders one tree. Each active root is a normal root row at depth 0, with its children indented one level; a single root has no root row. The tree keeps per-root operations, expansion and current folder, while selection, filter, sort, scroll and drag state are shared across the roots. Adding, toggling or removing a root refreshes the active set and the watcher set. Toggling a root off closes an open document from that root after the dirty guard, and removing a root does the same, so every open document belongs to an active root.
+**Active roots.** The config keeps every root and an active set. `root_set_active` toggles one id, and `root_remove` removes a root without requiring a replacement; an empty root list is valid. The sidebar renders one tree. Each active root is a normal root row at depth 0, with its children indented one level; a single root has no root row. The tree keeps per-root operations, expansion and current folder, while selection, filter, sort, scroll and drag state are shared across the roots. Adding, toggling or removing a root refreshes the active set and the watcher set. Toggling a root off closes an open document from that root after the dirty guard, and removing a root does the same, so every open document belongs to an active root. Every root also carries a `search` flag, toggled by `root_set_search`. Search (`⌃E` and `⌃G`) uses the active roots whose flag is on, so a root can stay in the tree without appearing in search results. A hidden root is never searched.
 
 **File operations.** `src/lib/fileOperations.ts` owns create, rename, move, trash, paste, cut, copy, undo, the clipboard, the root guard and rollback. The app creates one instance per root, bound to that root's API and undo stack. The tree passes explicit target paths; the module never reads the selection or the marked rows. Each call captures its root id before its dialog, runs the dirty guard, checks the root id again, and checks it once more before every mutation. Completed steps of a multi-file operation are recorded and reversed in reverse order on failure. The result carries the changed paths (`from`/`to`), the failed paths and a typed `ApiError` or null, so the view can branch on the error kind while it remaps the selection, refreshes the tree and shows the status or error message. A root change during a dialog or between steps rejects the operation with `kind: "conflict"`. Every undo entry has the same shape (a label and the steps), and the module calls `session.rename` or `session.remove` after each mutation so the open document follows the canonical path.
 
@@ -120,10 +121,11 @@ The seam normalises every rejection into one `ApiError` with `kind`, `message` a
 | What | Where |
 |---|---|
 | Root folders, active roots, editor settings, shortcut overrides | `~/.config/mdlite/mdlite.json` (`%USERPROFILE%\.config\mdlite\mdlite.json` on Windows) |
+| Recent files | `mdlite-recent.json` beside the config file, so opening a note rewrites only this small file. The name follows `MDLITE_CONFIG`: `/tmp/x.json` uses `/tmp/x-recent.json` |
 | Config override | `MDLITE_CONFIG` environment variable; it also skips the one-time import |
 | Imported once when the new file does not exist | the earlier OS app-support config if present, then `~/.mdlite.json` |
 | Corrupt config | Renamed to `mdlite.json.corrupt-<timestamp>`; the app then starts from a fresh config (seeded by `MDLITE_ROOT` if set) instead of overwriting the file silently |
-| Permissions | The config file is written with owner-only permissions on Unix and replaced atomically: temporary file, `sync_all`, rename |
+| Permissions | The config file and the recent file are written with owner-only permissions on Unix and replaced atomically: temporary file, `sync_all`, rename |
 | Path choice | `~/.config/mdlite/mdlite.json` is used on every platform on purpose, so the file is easy to find; it is not the OS-specific app config folder |
 | First-run root seed | `MDLITE_ROOT` environment variable; otherwise no root is stored and the app shows the Open a folder screen |
 | Trash | Flat entries at `<root>/.mdlite-trash/<name>`, with `-<timestamp>` appended only when the name is already taken. A hidden `.mdlite-meta-<hash>.json` beside each entry stores the original path and deletion time. |
@@ -131,11 +133,13 @@ The seam normalises every rejection into one `ApiError` with `kind`, `message` a
 | Table column widths | webview `localStorage`, key `mdlite:table:<file>:<index>` |
 | Vim settings | stored in the app config: leader key, clipboard targets, line numbers, indentation, search and up to 200 remaps |
 | Scroll position | in memory, one ratio per root and file |
-| Recents and undo | in memory, for the current session; undo is kept per root |
+| Undo | in memory, per root, for the current session |
 
 `trash_list` reads the metadata. When metadata is missing, the entry shows `original path unknown` and the trash browser asks for a relative restore path. Restoring, renaming or moving onto an existing path returns `exists`; choose another name or destination.
 
-The config `active` field is an array of root ids. An old config that stored a single id string is read as a one-root active set. A missing or empty-string `active` value activates every configured root; an explicit empty array keeps no roots active. An empty `roots` array is valid; the app then shows the open-a-folder screen and does not open a folder picker by itself.
+The config `active` field is an array of root ids. An old config that stored a single id string is read as a one-root active set. A missing or empty-string `active` value activates every configured root; an explicit empty array keeps no roots active. An empty `roots` array is valid; the app then shows the open-a-folder screen and does not open a folder picker by itself. Each root also carries a `search` flag that defaults to true for configs that predate it.
+
+The recent-file list is kept out of the config, because it is rewritten on every text note that opens. It lives in `mdlite-recent.json` beside the config file and holds up to five `{rootId, path}` entries, newest first. Entries whose root is no longer configured, empty paths and duplicates are dropped whenever the list is read or saved. `info` returns the list and `recent_set` replaces it.
 
 Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vimKeepSelection`, `vimRemaps`, `scrollOff`, `lineNumbers`, `tabSize`, `indentWidth`, `insertSpaces`, `ignoreCase`, `smartCase`, `wordWrap`, `mainWidth`, `sidebarWidth`, `showModeToggle` and `showPenButton`. The Vim-derived settings (`lineNumbers`, `scrollOff`, `tabSize`, `indentWidth`, `insertSpaces`, `ignoreCase`, `smartCase`, the clipboard targets and the remaps) apply only while `vimEnabled` is true; `vimConfig.ts` returns fixed defaults otherwise. `mainWidth` defaults to 100 and is clamped to 50–100. `sidebarWidth` defaults to 296, is 0 (hidden) or clamped to 230–600, and 0 hides the sidebar; `App.tsx` writes it to the `--sidebar-width` CSS variable and the drag handle saves the same setting. `showModeToggle` and `showPenButton` default to true and only hide the floating buttons; their shortcuts stay active. `App.tsx` measures the main pane and reads the current view's cap from the stylesheet (the view root's `max-width`, or the CodeMirror content's when the view is the editor), then sets the `.main-zoom` wrapper to the smaller of the two in px and sets matching horizontal padding on `.main-body` to centre it, so the setting affects the folder view, editor, Markdown view, trash and Settings. The cap is only ever read from a CSS value, never from a live element width, because the element is sized from the cap. The same wrapper carries the main-area zoom: `src/lib/mainZoom.ts` holds the limits and the layout math, and when the zoomed page outgrows the pane the padding reaches `0` and `.main-body` scrolls sideways from the page's left edge. An open Excalidraw drawing or an HTML preview in view mode adds the `full` class to `.main-body` and uses the full main area width; Excalidraw keeps its own zoom, while HTML view handles its own preview zoom and the app's main zoom leaves it alone.
 
@@ -175,6 +179,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/mainZoom.ts` | Main-area zoom limits, key and wheel steps, and the centred page layout math. `App.tsx` resets the zoom when the open file changes and leaves Excalidraw's own zoom alone. |
 | `src/lib/markdown.ts` | Markdown rendering and sanitizing, Shiki, Mermaid, diagram zoom, image and table resizing, search highlights |
 | `src/lib/pageWidth.ts` | Reads the page cap for the main-area zoom from a stylesheet `max-width` (the view root or the CodeMirror content), never from a live element width |
+| `src/lib/palette.ts` | Initial file order for the finder, taking files from every active root in turn |
 | `src/lib/pen.ts` | Pen availability rule, stroke and eraser settings, stroke history with undo and redo, whole-stroke hit testing, and client-to-canvas point mapping |
 | `src/lib/platform.ts` | Platform label for the Reveal action (Finder, File Explorer, file manager) |
 | `src/lib/paths.ts` | The only creator of branded relative and absolute paths, plus path arithmetic, glob matching and content hashing |
@@ -199,7 +204,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/vimScroll.ts` | Vim half-page coordinate fallback for unrendered target lines |
 | `src/**/*.test.ts` | TypeScript unit tests; the glob in the `test` script discovers every file |
 | `shared/types.ts` | Types shared by the UI and tooling |
-| `shared/fuzzy.ts` | Fuzzy ranking for the file finder |
+| `shared/fuzzy.ts` | Fuzzy ranking for the file finder: matches, file-name weighting and highlight indices |
 
 ## Rust layout
 
@@ -210,6 +215,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src-tauri/src/error.rs` | `ApiError` and `ApiResult` |
 | `src-tauri/src/files.rs` | Read, write, conflict check, create, rename, transfer, trash, restore, upload |
 | `src-tauri/src/paths.rs` | Path jail, canonical relative paths, ignore rules, media name checks |
+| `src-tauri/src/recent.rs` | Recent-file store: its own JSON file beside the config, the five-entry cap and pruning |
 | `src-tauri/src/search.rs` | `rg` JSON stream and the pure-Rust fallback |
 | `src-tauri/src/settings.rs` | App settings model and validation |
 | `src-tauri/src/state.rs` | Combined config, root list, active roots, watcher registry, config path, home directory helpers |

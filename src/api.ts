@@ -8,12 +8,13 @@ import type {
   InfoResponse,
   RelPath,
   RootEntry,
+  RootedPath,
   SaveResult,
   SettingsResponse,
   TrashEntry,
   TreeNode,
 } from '../shared/types'
-import { absPath, absolutePathFrom, relPath } from './lib/paths'
+import { absPath, absolutePathFrom, relPath, rootedPath } from './lib/paths'
 import { documentUrl } from './lib/documentUrl'
 
 export const API_ERROR_KINDS = [
@@ -133,6 +134,7 @@ export interface Api {
   info(): Promise<InfoResponse>
   addRoot(path: AbsPath, name?: string): Promise<RootsResult>
   setRootActive(id: string, active: boolean): Promise<RootsResult>
+  setRootSearch(id: string, search: boolean): Promise<RootsResult>
   removeRoot(id: string): Promise<RootsResult>
   forRoot(rootId: string): RootApi
   saveText(path: AbsPath, content: string): Promise<void>
@@ -140,6 +142,7 @@ export interface Api {
   assetUrl(path: AbsPath): string
   settings(): Promise<SettingsResponse>
   saveSettings(settings: AppSettings): Promise<SettingsResponse>
+  saveRecents(items: RootedPath[]): Promise<RootedPath[]>
   subscribeChanges(handler: (change: { rootId: string; paths: RelPath[] }) => void): () => void
 }
 
@@ -203,7 +206,11 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
   const fetchInfo = async (): Promise<InfoResponse> => {
     const data = await call<InfoResponse>('info')
     const adopted = adopt(data)
-    return { roots: adopted.roots, active: adopted.active }
+    return {
+      roots: adopted.roots,
+      active: adopted.active,
+      recent: data.recent.map((entry) => rootedPath(entry.rootId, relPath(entry.path))),
+    }
   }
 
   const forRoot = (rootId: string): RootApi => {
@@ -273,6 +280,9 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
     setRootActive: async (id: string, active: boolean) =>
       adopt(await call<RootsResult>('root_set_active', { id, active })),
 
+    setRootSearch: async (id: string, search: boolean) =>
+      adopt(await call<RootsResult>('root_set_search', { id, search })),
+
     removeRoot: async (id: string) => adopt(await call<RootsResult>('root_remove', { id })),
 
     forRoot,
@@ -295,6 +305,13 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
         ...data,
         path: absPath(data.path),
       })),
+
+    saveRecents: (items: RootedPath[]) =>
+      call<{ recent: RootedPath[] }>('recent_set', {
+        items: items.map((item) => ({ rootId: item.rootId, path: item.path })),
+      }).then((data) =>
+        data.recent.map((entry) => rootedPath(entry.rootId, relPath(entry.path))),
+      ),
 
     subscribeChanges(handler: (change: { rootId: string; paths: RelPath[] }) => void): () => void {
       let unlisten: (() => void) | null = null

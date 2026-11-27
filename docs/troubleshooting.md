@@ -71,11 +71,11 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 
 ## Content search finds nothing
 
-**Cause:** The query is outside every active root, the file is ignored, or the result hit a cap.
+**Cause:** The query is outside every searchable root, the file is ignored, or the result hit a cap.
 
 **Fix:**
 
-- Search covers every active root and skips hidden folders and the app's ignore list.
+- Search covers every root shown in the tree with its Search switch on, and skips hidden folders and the app's ignore list.
 - `rg` also respects `.gitignore` and `.ignore` files because `--no-ignore` is not passed. A file ignored there is skipped even when it is inside the root. The built-in fallback uses only the app's ignore list, so results can differ.
 - Search is case-insensitive by default in both substring and regex modes. The regex toggle does not change case handling.
 - The built-in fallback reads files up to 2 MB and skips files that are not valid UTF-8. Install `rg` (ripgrep) for full coverage and speed.

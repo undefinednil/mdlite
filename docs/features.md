@@ -97,9 +97,9 @@ These settings apply only while Vim keybindings are on. Turning Vim off disables
 
 ## Search
 
-- `⌃E` opens the fuzzy file finder. It ranks paths and highlights the matched characters.
+- `⌃E` opens the fuzzy file finder. It matches the root name, folder names and the file name in order, ranks a file name hit above the same hit in a folder, and highlights the matched characters. With an empty query it lists files from every searchable root in turn.
 - `⌃G` searches file contents, with an optional regex toggle.
-- Search is case-insensitive by default and covers every active root. Hidden folders and the ignore list are skipped.
+- Search is case-insensitive by default. `⌃E` and `⌃G` cover every root shown in the tree with its Search switch on. Hidden folders and the ignore list are skipped.
 - Search prefers the `rg` binary when it is installed. `rg` also respects `.gitignore` and `.ignore` files in the root and its subfolders. If `rg` is missing, a built-in scanner reads text files up to 2 MB.
 - Results are capped at 120 files, 6 matches per file and 400 matches total. Long lines are shortened to 240 characters.
 - Choosing a match opens the file and highlights the term in rendered Markdown. Code and text files open without a highlight.
@@ -108,7 +108,7 @@ These settings apply only while Vim keybindings are on. Turning Vim off disables
 
 The gear button opens Settings, with a side menu of five pages:
 
-- **Root folders:** add and remove roots, and toggle which roots are active. Every active root appears as a normal root row in the file tree; all of them are editable and search covers all of them. With one root the root row is hidden. **Browse…** uses the native folder picker. The last root can be removed, and an empty root list is valid. When no root is configured, the app shows the Open a folder screen; choose a folder there or open Settings.
+- **Root folders:** add and remove roots, and toggle which roots are active. Every active root appears as a normal root row in the file tree; all of them are editable and can be searched. Each root has two switches: **Tree** shows it in the sidebar, and **Search** includes its files in `⌃E` and its contents in `⌃G`. A root hidden from the tree is never searched, so the Search switch is disabled while Tree is off; its setting is kept for when the root is shown again. With one root the root row is hidden. **Browse…** uses the native folder picker. The last root can be removed, and an empty root list is valid. When no root is configured, the app shows the Open a folder screen; choose a folder there or open Settings.
 - **Editor:** turn word wrap on or off, set the main area width, set the sidebar width and choose whether the floating View/Edit and pen buttons appear. The main width is clamped to 50–100% of the main pane and applied as horizontal padding on the whole main body, so it affects the folder view, editor, Markdown view, trash and Settings. Excalidraw drawings and HTML view mode ignore the setting and use the full main area width. The sidebar width is in pixels (0 hides it; drag the left edge or click the resize handle to bring it back). Dragging the sidebar edge updates and saves the same setting. The View/Edit and pen shortcuts keep working when their buttons are hidden.
 - **Vim:** turn Vim keybindings on or off and configure the leader key, clipboard targets, line numbers, scroll offset, indentation, search and remaps. The controls below the switch are disabled while Vim is off, and none of them takes effect: the editor uses fixed defaults (no gutter, 4-space tabs with a 2-space indent, no scroll offset, ignore-case search).
 - **Shortcuts:** click a key and press a new combination. Shortcuts are grouped as Global, Editor and File tree. Backspace clears a key, Esc cancels, and each row can be reset to its default. A binding that is already used is rejected; a duplicate that comes from a hand-edited config is flagged.
@@ -132,7 +132,7 @@ A filesystem watcher reports changes on a 250 ms debounce. The tree refreshes wi
 
 ## Recent files
 
-The last five opened files are remembered for the session. Hold `⌃` and press `Tab` (the default; change it in Settings → Shortcuts) to cycle through them, then press `Enter` to open the highlighted file; `⌃⇧Tab` walks the list backwards and `Esc` cancels. Releasing `⌃` leaves the menu open. While the menu is open, `⌃N` and `⌃P` move the highlight down and up, the same keys that move through the tree, the folder table and the finder. The history button in the sidebar opens the same list; click a row to open it. Each file keeps the scroll position it had when you left it.
+The last five opened files are remembered across restarts in a single small file next to the config; an entry is dropped when its root folder is removed. Hold `⌃` and press `Tab` (the default; change it in Settings → Shortcuts) to cycle through them, then press `Enter` to open the highlighted file; `⌃⇧Tab` walks the list backwards and `Esc` cancels. Releasing `⌃` leaves the menu open. While the menu is open, `⌃N` and `⌃P` move the highlight down and up, the same keys that move through the tree, the folder table and the finder. The history button in the sidebar opens the same list; click a row to open it. Each file keeps the scroll position it had when you left it.
 
 ## Limits
 

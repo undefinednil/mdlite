@@ -6,6 +6,7 @@ import type {
   InfoResponse,
   RelPath,
   RootEntry,
+  RootedPath,
   TreeNode,
   TrashEntry,
 } from '../../shared/types'
@@ -30,6 +31,7 @@ export interface FakeRoot {
   id: string
   name: string
   path: string
+  search?: boolean
 }
 
 export interface FakeApi extends Api, RootApi {
@@ -52,6 +54,7 @@ export interface FakeApiOptions {
   dirs?: string[]
   settings?: AppSettings
   settingsPath?: string
+  recent?: RootedPath[]
   now?: () => number
 }
 
@@ -70,12 +73,13 @@ function clone<T>(value: T): T {
 export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const defaultPath = absPath((options.root ?? '/fake/root').replace(/\/+$/, '') || '/')
   const roots: RootEntry[] = options.roots
-    ? options.roots.map((root) => ({ ...root, path: absPath(root.path) }))
+    ? options.roots.map((root) => ({ ...root, path: absPath(root.path), search: root.search ?? true }))
     : [
         {
           id: options.id ?? 'root-1',
           name: options.name ?? (baseName(defaultPath) || 'root'),
           path: defaultPath,
+          search: true,
         },
       ]
   let activeIds = options.activeRootIds
@@ -84,6 +88,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       ? [options.activeRootId]
       : roots.map((root) => root.id)
   let settings = clone(options.settings ?? defaultAppSettings)
+  let recent = clone(options.recent ?? [])
   let lastMtime = 0
   const now = options.now ?? (() => Date.now())
   const vaults = new Map<string, Map<string, FakeEntry>>()
@@ -253,6 +258,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const info = async (): Promise<InfoResponse> => ({
     roots: roots.map((root) => ({ ...root })),
     active: [...activeIds],
+    recent: clone(recent),
   })
 
   const adopt = (): RootsResult => ({
@@ -532,6 +538,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         id: `root-${counter}`,
         name: name?.trim() || baseName(resolved) || resolved,
         path: resolved,
+        search: true,
       }
       roots.push(root)
       vaults.set(root.id, new Map())
@@ -544,12 +551,19 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       if (active) activeIds.push(id)
       return adopt()
     },
+    setRootSearch: async (id: string, search: boolean) => {
+      const root = rootById(id)
+      if (!root) throw new ApiError('unknown root', 'not_found')
+      root.search = search
+      return adopt()
+    },
     removeRoot: async (id: string) => {
       const index = roots.findIndex((root) => root.id === id)
       if (index < 0) throw new ApiError('unknown root', 'not_found')
       roots.splice(index, 1)
       vaults.delete(id)
       activeIds = activeIds.filter((current) => current !== id)
+      recent = recent.filter((entry) => entry.rootId !== id)
       return adopt()
     },
     forRoot: (id: string) => (id ? rootApi(id) : api),
@@ -575,6 +589,20 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         settings: clone(settings),
         path: absPath(options.settingsPath ?? '/fake/mdlite.json'),
       }
+    },
+
+    saveRecents: async (items: RootedPath[]) => {
+      const seen = new Set<string>()
+      recent = []
+      for (const item of items) {
+        if (!item.path || !rootById(item.rootId)) continue
+        const key = `${item.rootId}\u0000${item.path}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        recent.push({ rootId: item.rootId, path: relPath(item.path) })
+        if (recent.length === 5) break
+      }
+      return clone(recent)
     },
 
     subscribeChanges(handler: (change: { rootId: string; paths: RelPath[] }) => void): () => void {

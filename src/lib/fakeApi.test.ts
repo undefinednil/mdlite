@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiError } from '../api'
 import { createFakeApi } from './fakeApi'
-import { contentHash, relPath } from './paths'
+import { contentHash, relPath, rootedPath } from './paths'
 
 test('reads seeded files and builds a sorted tree', async () => {
   const api = createFakeApi({
@@ -16,8 +16,9 @@ test('reads seeded files and builds a sorted tree', async () => {
   })
 
   assert.deepEqual(await api.info(), {
-    roots: [{ id: 'root-1', name: 'vault', path: '/vault' }],
+    roots: [{ id: 'root-1', name: 'vault', path: '/vault', search: true }],
     active: ['root-1'],
+    recent: [],
   })
 
   const doc = await api.read(relPath('notes/a.md'))
@@ -179,12 +180,13 @@ test('keeps vaults apart by root id', async () => {
 
   await api.removeRoot('a')
   assert.deepEqual(await api.info(), {
-    roots: [{ id: 'b', name: 'B', path: '/b' }],
+    roots: [{ id: 'b', name: 'B', path: '/b', search: true }],
     active: ['b'],
+    recent: [],
   })
 
   await api.removeRoot('b')
-  assert.deepEqual(await api.info(), { roots: [], active: [] })
+  assert.deepEqual(await api.info(), { roots: [], active: [], recent: [] })
 })
 
 test('publishes changed paths until the subscription is removed', async () => {
@@ -222,4 +224,29 @@ test('returns the canonical relative path from every file operation', async () =
 
   const restored = await api.restore(trashed.path, relPath('/notes/../notes/restored.md'))
   assert.equal(restored.path, 'notes/restored.md')
+})
+
+test('toggles a root search flag', async () => {
+  const api = createFakeApi({ files: { 'a.md': '' } })
+
+  assert.equal((await api.info()).roots[0]?.search, true)
+  await api.setRootSearch('root-1', false)
+  assert.equal((await api.info()).roots[0]?.search, false)
+})
+
+test('keeps recent files that belong to a known root, once each', async () => {
+  const api = createFakeApi({ files: { 'a.md': 'a', 'b.md': 'b' } })
+
+  const saved = await api.saveRecents([
+    rootedPath('root-1', relPath('a.md')),
+    rootedPath('root-1', relPath('a.md')),
+    rootedPath('missing', relPath('b.md')),
+    rootedPath('root-1', relPath('/b.md')),
+  ])
+
+  assert.deepEqual(saved, [
+    { rootId: 'root-1', path: 'a.md' },
+    { rootId: 'root-1', path: 'b.md' },
+  ])
+  assert.deepEqual((await api.info()).recent, saved)
 })
