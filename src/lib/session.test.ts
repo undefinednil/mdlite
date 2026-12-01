@@ -35,6 +35,30 @@ function lookupFrom(meta: Record<string, { mtime: number; size: number }>): Sess
   return (path: RelPath) => meta[path] ?? null
 }
 
+test('restores a captured tab without reading the file again', async () => {
+  const api = createFakeApi({ files: { 'notes/a.md': '# a', 'notes/b.md': '# b' } })
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({}),
+  })
+
+  await session.open(relPath('notes/a.md'))
+  session.setDraft('# a edited')
+  session.setMode('edit')
+  const captured = session.getSnapshot()
+
+  await session.open(relPath('notes/b.md'))
+  assert.equal(session.getSnapshot().draft, '# b')
+
+  session.restore(captured)
+  const restored = session.getSnapshot()
+  assert.equal(restored.document?.path, 'notes/a.md')
+  assert.equal(restored.draft, '# a edited')
+  assert.equal(restored.mode, 'edit')
+  assert.equal(restored.dirty, true)
+})
+
 test('opens a text document into the snapshot and leaves it clean', async () => {
   const api = createFakeApi({ files: { 'notes/a.md': '# hi' } })
   const session = createSession({

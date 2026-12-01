@@ -24,6 +24,7 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
     enhance(root, path, {
       source: content,
       query,
+      rootId: rootApi.rootId,
       onSourceChange,
       rawUrl: rootApi.rawUrl,
       isCancelled: () => cancelled,

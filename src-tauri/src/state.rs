@@ -536,6 +536,8 @@ mod tests {
         assert_eq!(config.settings.sidebar_width, 296);
         assert!(config.settings.show_mode_toggle);
         assert!(config.settings.show_pen_button);
+        assert!(config.settings.tabs_enabled);
+        assert!(!config.settings.tab_limit);
         assert_eq!(
             config.settings.shortcuts.get("app.recentFiles").unwrap(),
             "ctrl+alt+r"

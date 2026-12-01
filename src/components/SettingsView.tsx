@@ -661,6 +661,49 @@ export function SettingsView({
                     <span className="switch-track" />
                   </label>
                 </div>
+
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">Tabs</div>
+                    <p className="setting-help">
+                      Keep several files open in the top bar. Switching tabs keeps each file's draft and
+                      edit or view state.
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label="Tabs"
+                      checked={draft.tabsEnabled}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, tabsEnabled: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">Limit to 5 tabs</div>
+                    <p className="setting-help">
+                      Newest on the left. Opening a sixth file closes the oldest one, with a save prompt
+                      if it has changes.
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label="Limit to 5 tabs"
+                      checked={draft.tabLimit}
+                      disabled={!draft.tabsEnabled}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, tabLimit: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
               </div>
             </section>
           </>

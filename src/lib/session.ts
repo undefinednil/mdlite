@@ -70,6 +70,7 @@ export interface Session {
   remove(path: RelPath, rootId?: string): Promise<void>
   reset(): Promise<void>
   reconcileDisk(paths: RelPath[]): Promise<void>
+  restore(snapshot: SessionSnapshot): void
 }
 
 export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
@@ -227,6 +228,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       if (!target) return false
       const content = draft
       await api.saveText(absPath(target), content)
+      if (scratch !== scratchFile) return true
       if (document) document = { ...document, content }
       savedAt = Date.now()
       publish()
@@ -355,6 +357,22 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     publish()
   }
 
+  /** Put a previously captured tab back into the session without reading disk. */
+  const restore = (next: SessionSnapshot): void => {
+    generation += 1
+    document = next.document
+    draft = next.draft
+    mode = next.mode
+    status = next.status
+    conflict = next.conflict
+    scratch = next.scratch
+    loadError = next.loadError
+    savedAt = next.savedAt
+    changeTick = next.changeTick
+    rootApi = document && !scratch ? api.forRoot(document.rootId) : null
+    publish()
+  }
+
   const adopt = (next: FileDoc, replaceDraft: boolean): void => {
     if (!document || document.path !== next.path) return
     document = {
@@ -427,5 +445,6 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     remove,
     reset,
     reconcileDisk,
+    restore,
   }
 }

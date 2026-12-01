@@ -3,6 +3,8 @@ import MarkdownIt from 'markdown-it'
 import type { Highlighter } from 'shiki'
 import type { RelPath } from '../../shared/types'
 import { resolveRelative } from './paths'
+import { pruneTableWidths, readTableWidths, writeTableWidths } from './tableStore'
+import { normalizeWidths, resizeColumns } from './tableWidths'
 
 const md = new MarkdownIt({ html: true, linkify: true, breaks: true, typographer: false })
 
@@ -62,6 +64,7 @@ export function renderMarkdown(source: string): string {
 interface EnhanceOptions {
   source?: string
   query?: string | string[]
+  rootId?: string
   isCancelled?: () => boolean
   onSourceChange?: (next: string) => void
   rawUrl?: (path: RelPath) => string
@@ -367,34 +370,60 @@ function attachImageResize(root: HTMLElement, source: string, onSourceChange?: (
   }
 }
 
-function attachTableResize(root: HTMLElement, filePath: RelPath) {
-  const storageKey = `mdlite:table:${filePath}`
+function attachTableResize(root: HTMLElement, rootId: string, filePath: RelPath) {
+  const tables = Array.from(root.querySelectorAll('table'))
+  const fileKey = `${rootId}:${filePath}`
 
-  Array.from(root.querySelectorAll('table')).forEach((table, index) => {
+  tables.forEach((table, index) => {
+    if (table.dataset.mdTable === fileKey) return
     const headerRow = table.querySelector('tr')
     if (!headerRow || headerRow.children.length === 0) return
 
     const cells = Array.from(headerRow.children) as HTMLElement[]
-    table.classList.add('resizable-table')
+    const count = cells.length
+
+    // Measure the auto layout first, so the columns start at the share their
+    // content needs instead of an even split. The share is a percentage, so it
+    // also survives zooming and window changes.
+    table.classList.remove('resizable-table')
+    table.querySelectorAll('colgroup').forEach((group) => group.remove())
+    table.querySelectorAll('.col-resize').forEach((node) => node.remove())
+    const natural = cells.map((cell) => cell.offsetWidth)
+
+    let stored: number[] | null = null
+    try {
+      stored = readTableWidths(localStorage, rootId, filePath, index, natural)
+    } catch {
+      // ignore unavailable storage
+    }
+    let widths = stored ?? normalizeWidths(natural)
 
     const colgroup = document.createElement('colgroup')
-    const cols = cells.map(() => {
+    const cols = widths.map((percent) => {
       const col = document.createElement('col')
+      col.style.width = `${percent}%`
       colgroup.appendChild(col)
       return col
     })
     table.prepend(colgroup)
+    table.classList.add('resizable-table')
+    table.dataset.mdTable = fileKey
 
-    try {
-      const stored = JSON.parse(localStorage.getItem(`${storageKey}:${index}`) ?? 'null') as number[] | null
-      if (Array.isArray(stored) && stored.length === cols.length) {
-        stored.forEach((width, columnIndex) => {
-          if (typeof width === 'number' && width > 0) cols[columnIndex]!.style.width = `${width}px`
-        })
-      }
-    } catch {
-      // ignore broken stored widths
+    const apply = () => {
+      cols.forEach((col, columnIndex) => {
+        col.style.width = `${widths[columnIndex]}%`
+      })
     }
+    const persist = () => {
+      try {
+        writeTableWidths(localStorage, rootId, filePath, index, widths)
+      } catch {
+        // ignore unavailable storage
+      }
+    }
+    const tableWidth = () => table.offsetWidth || 1
+
+    if (count < 2) return
 
     cells.forEach((cell, columnIndex) => {
       const handle = document.createElement('span')
@@ -408,31 +437,29 @@ function attachTableResize(root: HTMLElement, filePath: RelPath) {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
         event.preventDefault()
         event.stopPropagation()
-        const current = Math.round(cell.offsetWidth)
-        const step = event.key === 'ArrowRight' ? 10 : -10
-        const width = Math.max(60, current + step * (event.shiftKey ? 5 : 1))
-        cols[columnIndex]!.style.width = `${width}px`
-        const widths = cols.map((col) => Math.round(parseFloat(col.style.width || '0')) || 0)
-        localStorage.setItem(`${storageKey}:${index}`, JSON.stringify(widths))
+        const step = (10 / tableWidth()) * 100 * (event.shiftKey ? 5 : 1)
+        widths = resizeColumns(widths, columnIndex, event.key === 'ArrowRight' ? step : -step)
+        apply()
+        persist()
       })
 
       handle.addEventListener('mousedown', (event) => {
         event.preventDefault()
         event.stopPropagation()
         const startX = event.clientX
-        const startWidth = cell.offsetWidth
+        const startWidths = widths.slice()
         const scale = elementScale(cell)
 
         const move = (moveEvent: MouseEvent) => {
-          const width = Math.max(60, Math.round(startWidth + (moveEvent.clientX - startX) / scale))
-          cols[columnIndex]!.style.width = `${width}px`
+          const delta = ((moveEvent.clientX - startX) / scale / tableWidth()) * 100
+          widths = resizeColumns(startWidths, columnIndex, delta)
+          apply()
         }
 
         const up = () => {
           window.removeEventListener('mousemove', move)
           window.removeEventListener('mouseup', up)
-          const widths = cols.map((col) => Math.round(parseFloat(col.style.width || '0')) || 0)
-          localStorage.setItem(`${storageKey}:${index}`, JSON.stringify(widths))
+          persist()
         }
 
         window.addEventListener('mousemove', move)
@@ -440,6 +467,12 @@ function attachTableResize(root: HTMLElement, filePath: RelPath) {
       })
     })
   })
+
+  try {
+    pruneTableWidths(localStorage, rootId, filePath, tables.length)
+  } catch {
+    // ignore unavailable storage
+  }
 }
 
 export async function enhance(root: HTMLElement, filePath: RelPath, options: EnhanceOptions = {}) {
@@ -447,7 +480,7 @@ export async function enhance(root: HTMLElement, filePath: RelPath, options: Enh
 
   rewriteResources(root, filePath, options.rawUrl)
   attachImageResize(root, options.source ?? '', options.onSourceChange)
-  attachTableResize(root, filePath)
+  attachTableResize(root, options.rootId ?? '', filePath)
   await highlightCode(root, isCancelled)
   if (isCancelled()) return
   await renderMermaid(root, isCancelled)

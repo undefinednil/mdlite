@@ -18,13 +18,15 @@ import { PenOverlay } from './components/PenOverlay'
 import { defaultAppSettings } from './lib/settings'
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
 import { createFileOperations, type FileOperations } from './lib/fileOperations'
-import { createSession, type SessionDialogs } from './lib/session'
+import { createSession, type SessionDialogs, type SessionSnapshot } from './lib/session'
 import { useSessionSnapshot } from './lib/useSession'
 import logoUrl from './assets/logo.png'
-import { fileType, formatKind } from './lib/fileType'
+import { fileType } from './lib/fileType'
 import { formatRelativeTime } from './lib/format'
 import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, remapPath, rootedKey, rootedPath } from './lib/paths'
+import { activateTab as promoteTab, overflowTab, placeTab, removeTab, TAB_LIMIT } from './lib/tabs'
 import { searchableRoots } from './lib/searchRoots'
+import { adoptRoots, moveRootData, removeRootData, sweepRoot } from './lib/localStore'
 import { editorSettingsFromApp } from './lib/vimConfig'
 import { isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
 import { appShortcutAllowed } from './lib/keyboard'
@@ -37,7 +39,7 @@ import { mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMa
 import { pageMaxWidth } from './lib/pageWidth'
 import { penAvailable } from './lib/pen'
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, clampSidebarWidth, resolveSidebarWidth } from './lib/sidebar'
-import { collectFiles, collectFolders, collectPaths, findNode } from './lib/tree'
+import { collectFiles, collectFolders, collectPaths, findNode, walkTree } from './lib/tree'
 import { applyVimSettings } from './lib/vim'
 
 const ExcalidrawView = lazy(() => import('./components/ExcalidrawView'))
@@ -57,6 +59,15 @@ const sessionDialogs: SessionDialogs = {
 interface JumpTarget {
   text: string
   query: string
+}
+
+interface OpenTab {
+  id: string
+  rootId: string
+  path: RelPath
+  scratch: boolean
+  name: string
+  snapshot: SessionSnapshot
 }
 
 export default function App() {
@@ -82,7 +93,6 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(defaultAppSettings)
   const [settingsPath, setSettingsPath] = useState<AbsPath>(() => absPath(''))
   const vim = useMemo(() => editorSettingsFromApp(settings), [settings])
-  const [loadTick, setLoadTick] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [mainZoom, setMainZoom] = useState(1)
   const [paneWidth, setPaneWidth] = useState(0)
@@ -95,6 +105,9 @@ export default function App() {
   const [findTotal, setFindTotal] = useState(0)
   const [findFocusTick, setFindFocusTick] = useState(0)
   const [penOpen, setPenOpen] = useState(false)
+  const [tabs, setTabs] = useState<OpenTab[]>([])
+  const [activeTabId, setActiveTabId] = useState<string | null>(null)
+  const [folderView, setFolderView] = useState(false)
   const findIndexRef = useRef(0)
 
   const treeFocusRef = useRef<(() => void) | null>(null)
@@ -126,6 +139,13 @@ export default function App() {
 
   const recentsRef = useRef(recents)
   recentsRef.current = recents
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
+  const activeTabIdRef = useRef(activeTabId)
+  activeTabIdRef.current = activeTabId
+  const folderViewRef = useRef(folderView)
+  folderViewRef.current = folderView
+  const tabSeqRef = useRef(0)
   const recentsSavedRef = useRef('')
   const recentsReadyRef = useRef(false)
   const recentsSaveRef = useRef<Promise<void>>(Promise.resolve())
@@ -145,27 +165,35 @@ export default function App() {
   const activeRootIdsRef = useRef(activeRootIds)
   activeRootIdsRef.current = activeRootIds
 
+  const lookupNode = useCallback((path: RelPath, rootId?: string) => {
+    const node = findNode(treesRef.current[rootId ?? focusedRootIdRef.current] ?? [], path)
+    return node ? { mtime: node.mtime, size: node.size } : null
+  }, [])
+
   const session = useMemo(
     () =>
       createSession({
         api,
         dialogs: sessionDialogs,
-        lookup: (path, rootId) => {
-          const node = findNode(treesRef.current[rootId ?? focusedRootIdRef.current] ?? [], path)
-          return node ? { mtime: node.mtime, size: node.size } : null
-        },
+        lookup: lookupNode,
       }),
-    [],
+    [lookupNode],
   )
   const sessionState = useSessionSnapshot(session)
   const { document: doc, draft, mode, status, conflict, scratch, loadError, dirty, savedAt, changeTick } =
     sessionState
 
-  const activePath = scratch ? scratch.name : selected?.path ?? null
+  const activePath = folderView ? selected?.path ?? null : scratch ? scratch.name : doc?.path ?? null
   const activeType = activePath ? fileType(activePath) : null
   const kind = activeType?.kind ?? null
   const docApi = doc ? api.forRoot(doc.rootId || focusedRootId) : null
-  const penEnabled = penAvailable({ hasDocument: doc !== null, mode, kind, showSettings, showTrash })
+  const penEnabled = penAvailable({
+    hasDocument: doc !== null && !folderView,
+    mode,
+    kind,
+    showSettings,
+    showTrash,
+  })
 
   const saveChainRef = useRef<Promise<void>>(Promise.resolve())
   const settingsRef = useRef(settings)
@@ -204,6 +232,14 @@ export default function App() {
   const refreshInfo = useCallback(async () => {
     try {
       const info = await api.info()
+      try {
+        adoptRoots(
+          localStorage,
+          info.roots.map((root) => ({ id: root.id, path: root.path })),
+        )
+      } catch {
+        // ignore unavailable storage
+      }
       setRoots(info.roots)
       setActiveRootIds(info.active)
       recentsReadyRef.current = true
@@ -266,6 +302,20 @@ export default function App() {
         if (result.nodes) next[result.id] = result.nodes
       }
       setTrees(next)
+      for (const [rootId, nodes] of Object.entries(next)) {
+        let entries = 0
+        walkTree(nodes, () => {
+          entries += 1
+        })
+        // The tree command stops at 20,000 entries. A cut-off tree cannot prove
+        // that a missing file was deleted, so keep its stored data.
+        if (entries >= 20_000) continue
+        try {
+          sweepRoot(localStorage, rootId, new Set(collectFiles(nodes)))
+        } catch {
+          // ignore unavailable storage
+        }
+      }
       const failed = results.find((result) => result.error)
       if (failed?.error) setError(failed.error.message)
     })()
@@ -273,14 +323,6 @@ export default function App() {
       alive = false
     }
   }, [treeTick, infoReady, activeRootIds.join('\u0000')])
-
-  useEffect(() => {
-    if (selected) {
-      void session.open(selected.path, selected.rootId)
-      return
-    }
-    if (!session.getSnapshot().scratch) void session.close()
-  }, [selected, loadTick, session])
 
   useEffect(() => {
     const title = showTrash
@@ -434,6 +476,231 @@ export default function App() {
 
   const confirmSave = useCallback(async (): Promise<boolean> => session.settle(), [session])
 
+  const nextTabId = useCallback(() => {
+    tabSeqRef.current += 1
+    return `tab-${tabSeqRef.current}`
+  }, [])
+
+  const captureActiveTab = useCallback(() => {
+    const id = activeTabIdRef.current
+    if (!id) return
+    const snapshot = session.getSnapshot()
+    setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, snapshot } : tab)))
+  }, [session])
+
+  const restoreTab = useCallback(
+    (tab: OpenTab) => {
+      session.restore(tab.snapshot)
+      setActiveTabId(tab.id)
+      activeTabIdRef.current = tab.id
+      setFolderView(false)
+      folderViewRef.current = false
+      setShowSettings(false)
+      setShowTrash(false)
+      setPenOpen(false)
+      setJump(null)
+      const current = tab.snapshot.document
+      if (tab.scratch || !current) {
+        setSelected(null)
+        return
+      }
+      setSelected(rootedPath(current.rootId, current.path))
+      setFocusedRootId(current.rootId)
+      setCurrentDirs((prev) => ({ ...prev, [current.rootId]: dirname(current.path) }))
+      setExpanded((prev) => {
+        const next = new Set(prev[current.rootId] ?? [])
+        next.add(relPath(''))
+        for (const ancestor of ancestors(current.path)) next.add(ancestor)
+        return { ...prev, [current.rootId]: next }
+      })
+      const meta = lookupNode(current.path, current.rootId)
+      if (meta && (meta.mtime !== current.mtime || meta.size !== current.size)) {
+        void session.reconcileDisk([current.path])
+      }
+    },
+    [lookupNode, session],
+  )
+
+  const activateTabById = useCallback(
+    (id: string) => {
+      if (id !== activeTabIdRef.current) {
+        captureActiveTab()
+        rememberScroll()
+        const target = tabsRef.current.find((tab) => tab.id === id)
+        if (!target) return
+        restoreTab(target)
+      } else {
+        setFolderView(false)
+        folderViewRef.current = false
+        setShowSettings(false)
+        setShowTrash(false)
+      }
+      if (settingsRef.current.tabLimit) {
+        setTabs((prev) => promoteTab(prev, id, true))
+      }
+    },
+    [captureActiveTab, rememberScroll, restoreTab],
+  )
+
+  const settleTab = useCallback(
+    async (tab: OpenTab): Promise<boolean> => {
+      if (tab.id === activeTabIdRef.current) {
+        const ok = await confirmSave()
+        if (ok) {
+          const settled = session.getSnapshot()
+          setTabs((prev) =>
+            prev.map((entry) => (entry.id === tab.id ? { ...entry, snapshot: settled } : entry)),
+          )
+        }
+        return ok
+      }
+      if (!tab.snapshot.dirty) return true
+      captureActiveTab()
+      const previous = session.getSnapshot()
+      session.restore(tab.snapshot)
+      const ok = await confirmSave()
+      if (ok) {
+        const settled = session.getSnapshot()
+        setTabs((prev) =>
+          prev.map((entry) => (entry.id === tab.id ? { ...entry, snapshot: settled } : entry)),
+        )
+      }
+      session.restore(previous)
+      return ok
+    },
+    [captureActiveTab, confirmSave, session],
+  )
+
+  const makeRoom = useCallback(async (): Promise<boolean> => {
+    if (!settingsRef.current.tabLimit) return true
+    let victim = overflowTab(tabsRef.current, TAB_LIMIT)
+    while (victim) {
+      if (!(await settleTab(victim))) return false
+      const removed = removeTab(tabsRef.current, victim.id)
+      setTabs(removed.tabs)
+      tabsRef.current = removed.tabs
+      victim = overflowTab(removed.tabs, TAB_LIMIT)
+    }
+    return true
+  }, [settleTab])
+
+  const closeActiveTab = useCallback(async (): Promise<void> => {
+    const id = activeTabIdRef.current
+    if (!id) return
+    const tab = tabsRef.current.find((entry) => entry.id === id)
+    if (!tab) return
+    if (!(await confirmSave())) return
+    captureActiveTab()
+    rememberScroll()
+    if (!tab.scratch && tab.rootId) {
+      setCurrentDirs((prev) => ({ ...prev, [tab.rootId]: dirname(tab.path) }))
+    }
+    const { tabs: nextTabs, next } = removeTab(tabsRef.current, id)
+    setTabs(nextTabs)
+    tabsRef.current = nextTabs
+    if (next) {
+      restoreTab(next)
+      return
+    }
+    void session.close()
+    setActiveTabId(null)
+    activeTabIdRef.current = null
+    setFolderView(true)
+    folderViewRef.current = true
+    setSelected(null)
+    setJump(null)
+  }, [captureActiveTab, confirmSave, rememberScroll, restoreTab, session])
+
+  const closeTabById = useCallback(
+    async (id: string): Promise<void> => {
+      if (id === activeTabIdRef.current) {
+        await closeActiveTab()
+        return
+      }
+      const tab = tabsRef.current.find((entry) => entry.id === id)
+      if (!tab) return
+      if (!(await settleTab(tab))) return
+      const removed = removeTab(tabsRef.current, id)
+      setTabs(removed.tabs)
+      tabsRef.current = removed.tabs
+    },
+    [closeActiveTab, settleTab],
+  )
+
+  const openFileTab = useCallback(
+    async (target: RootedPath, jumpTarget?: JumpTarget, focusMain = true) => {
+      const recentFirst = settingsRef.current.tabLimit
+      const existing = tabsRef.current.find(
+        (tab) => !tab.scratch && tab.rootId === target.rootId && tab.path === target.path,
+      )
+      if (existing) {
+        setShowSettings(false)
+        setShowTrash(false)
+        setFolderView(false)
+        folderViewRef.current = false
+        setJump(jumpTarget ?? null)
+        activateTabById(existing.id)
+        requestAnimationFrame(() => {
+          const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
+          if (frame) frame.focus()
+          else if (mainFocusRef.current) mainFocusRef.current()
+          else scrollRef.current?.focus()
+        })
+        return
+      }
+      if (!(await makeRoom())) return
+      captureActiveTab()
+      rememberScroll()
+      setPenOpen(false)
+      focusOnReadyRef.current = focusMain
+      setShowSettings(false)
+      setShowTrash(false)
+      setFolderView(false)
+      folderViewRef.current = false
+      setFocusedRootId(target.rootId)
+      setSelected(target)
+      setCurrentDirs((prev) => ({ ...prev, [target.rootId]: dirname(target.path) }))
+      setJump(jumpTarget ?? null)
+      setExpanded((prev) => {
+        const next = new Set(prev[target.rootId] ?? [])
+        next.add(relPath(''))
+        for (const ancestor of ancestors(target.path)) next.add(ancestor)
+        return { ...prev, [target.rootId]: next }
+      })
+      await session.open(target.path, target.rootId)
+      const snapshot = session.getSnapshot()
+      const tab: OpenTab = {
+        id: nextTabId(),
+        rootId: target.rootId,
+        path: target.path,
+        scratch: false,
+        name: baseName(target.path),
+        snapshot,
+      }
+      const nextTabs = placeTab(tabsRef.current, tab, recentFirst)
+      setTabs(nextTabs)
+      tabsRef.current = nextTabs
+      setActiveTabId(tab.id)
+      activeTabIdRef.current = tab.id
+    },
+    [activateTabById, captureActiveTab, makeRoom, nextTabId, rememberScroll, session],
+  )
+
+  const retryActive = useCallback(async () => {
+    if (settingsRef.current.tabsEnabled) {
+      const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current)
+      if (!tab) return
+      await session.open(tab.path, tab.rootId)
+      const snapshot = session.getSnapshot()
+      setTabs((prev) =>
+        prev.map((entry) => (entry.id === tab.id ? { ...entry, snapshot } : entry)),
+      )
+      return
+    }
+    const target = selectedRef.current
+    if (target) await session.open(target.path, target.rootId)
+  }, [session])
+
   const operationsRef = useRef(new Map<string, FileOperations>())
   const operationsFor = useCallback(
     (rootId: string) => {
@@ -460,16 +727,18 @@ export default function App() {
 
   const selectFile = useCallback(
     async (target: RootedPath, jumpTarget?: JumpTarget, focusMain = true) => {
+      if (settingsRef.current.tabsEnabled) {
+        await openFileTab(target, jumpTarget, focusMain)
+        return
+      }
       if (!(await confirmSave())) return
       rememberScroll()
-      const current = selectedRef.current
-      if (
-        current?.rootId === target.rootId &&
-        current.path === target.path &&
-        session.getSnapshot().document
-      ) {
+      const current = session.getSnapshot().document
+      if (current?.rootId === target.rootId && current.path === target.path) {
         setShowSettings(false)
         setShowTrash(false)
+        setFolderView(false)
+        folderViewRef.current = false
         session.setMode('view')
         setJump(jumpTarget ?? null)
         requestAnimationFrame(() => {
@@ -484,6 +753,8 @@ export default function App() {
       focusOnReadyRef.current = focusMain
       setShowSettings(false)
       setShowTrash(false)
+      setFolderView(false)
+      folderViewRef.current = false
       setFocusedRootId(target.rootId)
       setSelected(target)
       setCurrentDirs((prev) => ({ ...prev, [target.rootId]: dirname(target.path) }))
@@ -494,8 +765,9 @@ export default function App() {
         for (const ancestor of ancestors(target.path)) next.add(ancestor)
         return { ...prev, [target.rootId]: next }
       })
+      await session.open(target.path, target.rootId)
     },
-    [confirmSave, session, rememberScroll],
+    [confirmSave, openFileTab, session, rememberScroll],
   )
 
   const selectFileFromTree = useCallback(
@@ -507,13 +779,15 @@ export default function App() {
 
   const openDir = useCallback(
     async (rootId: string, dir: RelPath) => {
-      if (!(await confirmSave())) return
+      if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
       rememberScroll()
       setPenOpen(false)
       focusOnReadyRef.current = false
       setShowSettings(false)
       setShowTrash(false)
-      void session.close()
+      setFolderView(true)
+      folderViewRef.current = true
+      if (!settingsRef.current.tabsEnabled) void session.close()
       setSelected(null)
       setFocusedRootId(rootId)
       setCurrentDirs((prev) => ({ ...prev, [rootId]: dir }))
@@ -532,6 +806,11 @@ export default function App() {
   )
 
   const closeFile = useCallback(async () => {
+    if (settingsRef.current.tabsEnabled) {
+      await closeActiveTab()
+      requestAnimationFrame(() => scrollRef.current?.focus())
+      return
+    }
     const snapshot = session.getSnapshot()
     const openPath = snapshot.document
       ? rootedPath(snapshot.document.rootId, snapshot.document.path)
@@ -549,7 +828,7 @@ export default function App() {
     }
     setJump(null)
     requestAnimationFrame(() => scrollRef.current?.focus())
-  }, [confirmSave, session, rememberScroll])
+  }, [closeActiveTab, confirmSave, session, rememberScroll])
 
   const insertMedia = useCallback(async (file: File): Promise<string | null> => {
     const current = session.getSnapshot().document
@@ -609,7 +888,7 @@ export default function App() {
     const state = session.getSnapshot()
     const ratio = readScrollRatio()
     const next = state.mode === 'view' ? 'edit' : 'view'
-    if (next === 'view' && !(await confirmSave())) return
+    if (next === 'view' && !settingsRef.current.tabsEnabled && !(await confirmSave())) return
     if (path) scrollRatios.current.set(rootedKey(path), ratio)
     session.setMode(next)
     applyScrollRatio(ratio)
@@ -637,13 +916,17 @@ export default function App() {
 
   const setRootActive = useCallback(
     async (id: string, active: boolean) => {
-      const current = session.getSnapshot().document
-      const closesOpen = !active && current?.rootId === id
-      if (closesOpen && !(await confirmSave())) return
-      await api.setRootActive(id, active)
-      if (closesOpen) {
-        await session.close()
-        setSelected(null)
+      if (!settingsRef.current.tabsEnabled) {
+        const current = session.getSnapshot().document
+        const closesOpen = !active && current?.rootId === id
+        if (closesOpen && !(await confirmSave())) return
+        await api.setRootActive(id, active)
+        if (closesOpen) {
+          await session.close()
+          setSelected(null)
+        }
+      } else {
+        await api.setRootActive(id, active)
       }
       await refreshInfo()
       setTreeTick((value) => value + 1)
@@ -681,13 +964,36 @@ export default function App() {
 
   const removeRootFolder = useCallback(
     async (id: string) => {
-      if (!(await confirmSave())) return
-      const current = session.getSnapshot().document
-      await api.removeRoot(id)
-      if (current?.rootId === id) {
-        await session.close()
-        setSelected(null)
+      if (settingsRef.current.tabsEnabled) {
+        const affected = tabsRef.current.filter((tab) => tab.rootId === id)
+        for (const tab of affected) {
+          if (!(await settleTab(tab))) return
+        }
+        const nextTabs = tabsRef.current.filter((tab) => tab.rootId !== id)
+        setTabs(nextTabs)
+        tabsRef.current = nextTabs
+        if (!nextTabs.some((tab) => tab.id === activeTabIdRef.current)) {
+          const next = nextTabs[0] ?? null
+          if (next) {
+            restoreTab(next)
+          } else {
+            void session.close()
+            setActiveTabId(null)
+            activeTabIdRef.current = null
+            setFolderView(true)
+            folderViewRef.current = true
+            setSelected(null)
+          }
+        }
+      } else {
+        if (!(await confirmSave())) return
+        const current = session.getSnapshot().document
+        if (current?.rootId === id) {
+          await session.close()
+          setSelected(null)
+        }
       }
+      await api.removeRoot(id)
       operationsRef.current.delete(id)
       setTrees((prev) => {
         const next = { ...prev }
@@ -707,11 +1013,11 @@ export default function App() {
       await refreshInfo()
       setTreeTick((value) => value + 1)
     },
-    [refreshInfo, confirmSave, session],
+    [refreshInfo, confirmSave, restoreTab, session, settleTab],
   )
 
   const openSettings = useCallback(async () => {
-    if (!(await confirmSave())) return
+    if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     setShowTrash(false)
     setShowSettings(true)
   }, [confirmSave])
@@ -730,7 +1036,7 @@ export default function App() {
       return
     }
     if (!focusedRoot) return
-    if (!(await confirmSave())) return
+    if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     setShowSettings(false)
     setShowTrash(true)
   }, [focusedRoot, confirmSave, showTrash, closeTrash])
@@ -769,6 +1075,70 @@ export default function App() {
         }
       })
   }, [])
+
+  useEffect(() => {
+    if (settings.tabsEnabled || tabsRef.current.length <= 1) return
+    let cancelled = false
+    void (async () => {
+      for (const tab of [...tabsRef.current]) {
+        if (tab.id === activeTabIdRef.current || !tab.snapshot.dirty) continue
+        if (!(await settleTab(tab))) {
+          if (!cancelled) updateSettings({ ...settingsRef.current, tabsEnabled: true })
+          return
+        }
+      }
+      if (cancelled) return
+      const active = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current)
+      const nextTabs = active ? [active] : []
+      setTabs(nextTabs)
+      tabsRef.current = nextTabs
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [settings.tabsEnabled, settleTab, updateSettings])
+
+  useEffect(() => {
+    if (!settings.tabsEnabled) return
+    const snapshot = session.getSnapshot()
+    const current = snapshot.document
+    if (!current) {
+      if (tabsRef.current.length) {
+        setTabs([])
+        setActiveTabId(null)
+        activeTabIdRef.current = null
+      }
+      return
+    }
+    const existing = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current)
+    if (
+      existing &&
+      snapshot.scratch &&
+      existing.scratch
+    ) {
+      setTabs((prev) =>
+        prev.map((tab) => (tab.id === existing.id ? { ...tab, snapshot } : tab)),
+      )
+      return
+    }
+    if (existing && existing.rootId === current.rootId && existing.path === current.path) {
+      setTabs((prev) =>
+        prev.map((tab) => (tab.id === existing.id ? { ...tab, snapshot } : tab)),
+      )
+      return
+    }
+    const tab: OpenTab = {
+      id: nextTabId(),
+      rootId: current.rootId,
+      path: current.path,
+      scratch: Boolean(snapshot.scratch),
+      name: snapshot.scratch?.name ?? baseName(current.path),
+      snapshot,
+    }
+    setTabs([tab])
+    setActiveTabId(tab.id)
+    activeTabIdRef.current = tab.id
+  }, [settings.tabsEnabled, session, nextTabId])
 
   const persistSidebarWidth = useCallback(
     (width: number) => {
@@ -1193,7 +1563,7 @@ export default function App() {
 
   useEffect(() => {
     if (!findOpen) return
-    if (mode === 'edit' || !doc || showSettings || showTrash) setFindOpen(false)
+    if (mode === 'edit' || !doc || folderView || showSettings || showTrash) setFindOpen(false)
   }, [findOpen, mode, doc, showSettings, showTrash])
 
   useEffect(() => {
@@ -1229,7 +1599,7 @@ export default function App() {
   }, [])
 
   const openScratchFile = useCallback(async (file: File) => {
-    if (!(await confirmSave())) return
+    if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     if (file.size > MAX_SCRATCH_BYTES) {
       setError('File is too large to open')
       return
@@ -1239,6 +1609,7 @@ export default function App() {
       setError('Unsupported file type')
       return
     }
+    if (settingsRef.current.tabsEnabled && !(await makeRoom())) return
     rememberScroll()
     setPenOpen(false)
     const hasExtension = /\.[^./\\]+$/.test(file.name)
@@ -1261,10 +1632,29 @@ export default function App() {
     focusOnReadyRef.current = false
     setShowSettings(false)
     setShowTrash(false)
+    setFolderView(false)
+    folderViewRef.current = false
     setSelected(null)
-    void session.openScratch(file.name, content, file.size)
+    if (settingsRef.current.tabsEnabled) captureActiveTab()
+    await session.openScratch(file.name, content, file.size)
     setJump(null)
-  }, [confirmSave, session, rememberScroll])
+    if (settingsRef.current.tabsEnabled) {
+      const snapshot = session.getSnapshot()
+      const tab: OpenTab = {
+        id: nextTabId(),
+        rootId: '',
+        path: relPath(file.name),
+        scratch: true,
+        name: file.name,
+        snapshot,
+      }
+      const nextTabs = placeTab(tabsRef.current, tab, settingsRef.current.tabLimit)
+      setTabs(nextTabs)
+      tabsRef.current = nextTabs
+      setActiveTabId(tab.id)
+      activeTabIdRef.current = tab.id
+    }
+  }, [captureActiveTab, confirmSave, makeRoom, nextTabId, rememberScroll, session])
 
   const fileFromPath = useCallback(async (path: AbsPath, maxBytes: number): Promise<File | null> => {
     try {
@@ -1403,7 +1793,20 @@ export default function App() {
         closing = true
         event.preventDefault()
         settingsFlushRef.current?.()
-        if (!(await confirmSave())) {
+        if (settingsRef.current.tabsEnabled) {
+          const original = activeTabIdRef.current
+          for (const tab of [...tabsRef.current]) {
+            if (tab.id !== activeTabIdRef.current && !tab.snapshot.dirty) continue
+            if (!(await settleTab(tab))) {
+              closing = false
+              if (original) {
+                const back = tabsRef.current.find((entry) => entry.id === original)
+                if (back) restoreTab(back)
+              }
+              return
+            }
+          }
+        } else if (!(await confirmSave())) {
           closing = false
           return
         }
@@ -1414,7 +1817,7 @@ export default function App() {
         unlisten = fn
       })
     return () => unlisten?.()
-  }, [confirmSave])
+  }, [confirmSave, restoreTab, settleTab])
 
   const refreshTree = useCallback(async (rootId: string) => {
     try {
@@ -1485,6 +1888,11 @@ export default function App() {
 
   const remapOpenPath = useCallback((rootId: string, from: RelPath, to: RelPath) => {
     if (!from || from === to) return
+    try {
+      moveRootData(localStorage, rootId, from, to)
+    } catch {
+      // ignore unavailable storage
+    }
     const current = selectedRef.current
     if (current?.rootId === rootId) {
       const next = rootedPath(
@@ -1511,6 +1919,21 @@ export default function App() {
         entry.rootId === rootId ? rootedPath(rootId, remapPath(entry.path, from, to)) : entry,
       ),
     )
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.scratch || tab.rootId !== rootId || !isSameOrInside(tab.path, from)) return tab
+        const path = remapPath(tab.path, from, to)
+        const document = tab.snapshot.document
+        return {
+          ...tab,
+          path,
+          name: baseName(path),
+          snapshot: document
+            ? { ...tab.snapshot, document: { ...document, path: remapPath(document.path, from, to) } }
+            : tab.snapshot,
+        }
+      }),
+    )
     scrollRatios.current = new Map(
       [...scrollRatios.current].map(([key, ratio]) => {
         const [id, path = ''] = key.split('\u0000')
@@ -1521,6 +1944,11 @@ export default function App() {
   }, [])
 
   const removeOpenPath = useCallback((rootId: string, path: RelPath) => {
+    try {
+      removeRootData(localStorage, rootId, path)
+    } catch {
+      // ignore unavailable storage
+    }
     setCurrentDirs((prev) => {
       const dir = prev[rootId]
       if (!dir || !isSameOrInside(dir, path)) return prev
@@ -1534,6 +1962,19 @@ export default function App() {
     setRecents((prev) =>
       prev.filter((entry) => entry.rootId !== rootId || !isSameOrInside(entry.path, path)),
     )
+    const nextTabs = tabsRef.current.filter(
+      (tab) => tab.scratch || tab.rootId !== rootId || !isSameOrInside(tab.path, path),
+    )
+    if (nextTabs.length !== tabsRef.current.length) {
+      setTabs(nextTabs)
+      tabsRef.current = nextTabs
+      if (!nextTabs.some((tab) => tab.id === activeTabIdRef.current)) {
+        setActiveTabId(null)
+        activeTabIdRef.current = null
+        setFolderView(true)
+        folderViewRef.current = true
+      }
+    }
     for (const key of [...scrollRatios.current.keys()]) {
       const [id, rest = ''] = key.split('\u0000')
       if (id === rootId && isSameOrInside(relPath(rest), path)) scrollRatios.current.delete(key)
@@ -1589,17 +2030,20 @@ export default function App() {
 
   const showEditor =
     doc !== null &&
+    !folderView &&
     !doc.binary &&
     (kind === 'text' ||
       (mode === 'edit' && (kind === 'markdown' || kind === 'svg' || kind === 'html')))
   const showFloating =
     !showSettings &&
     !showTrash &&
+    !folderView &&
     doc !== null &&
     !doc.binary &&
     (kind === 'markdown' || kind === 'svg' || kind === 'html')
   const showModeButton = showFloating && settings.showModeToggle
   const showPen = penEnabled && settings.showPenButton
+  const tabsShown = settings.tabsEnabled && tabs.length > 0
 
   const body = (() => {
     if (showTrash) {
@@ -1623,7 +2067,7 @@ export default function App() {
           </p>
           {activePath && <p className="not-found-path">{activePath}</p>}
           <div className="not-found-actions">
-            <button type="button" className="btn primary" onClick={() => setLoadTick((value) => value + 1)}>
+            <button type="button" className="btn primary" onClick={() => void retryActive()}>
               Try again
             </button>
             <button type="button" className="btn" onClick={() => void closeFile()}>
@@ -1654,7 +2098,7 @@ export default function App() {
       )
     }
 
-    if (!doc) {
+    if (!doc || folderView) {
       if (!focusedRoot) return <div className="centered muted">No active folders</div>
       return (
         <FolderView
@@ -1747,7 +2191,7 @@ export default function App() {
     return <MediaView path={doc.path} rootApi={docApi!} size={doc.size} />
   })()
 
-  const fullMainWidth = !showSettings && !showTrash && usesFullMainWidth(kind, mode)
+  const fullMainWidth = !showSettings && !showTrash && !folderView && usesFullMainWidth(kind, mode)
   fullMainWidthRef.current = fullMainWidth
   const zoom = fullMainWidth ? 1 : mainZoom
   const layout = mainZoomLayout(
@@ -1868,90 +2312,144 @@ export default function App() {
               <span className="material-symbols-rounded head-icon">delete</span>
               <span className="crumb">Trash</span>
             </>
-          ) : activePath ? (
+          ) : (
             <>
-              <span className="material-symbols-rounded head-icon">
-                {activeType?.icon}
-              </span>
-              <span className="crumb" title={activePath}>
-                {activePath}
-              </span>
-              <span className="kind-badge">{doc?.binary ? 'Binary' : formatKind(activePath)}</span>
-              {scratch && <span className="scratch-badge">temporary</span>}
-              {dirty && <span className="dirty-dot" title="Unsaved changes" />}
-              <span className="spacer" />
-              {settings.vimEnabled && showEditor && (
-                <span
-                  className="vim-badge"
-                  title={[
-                    'Vim keybindings',
-                    `leader ${settings.vimLeader === 'Space' ? 'Space' : settings.vimLeader}`,
-                    `${settings.vimRemaps.length} remaps · tab ${settings.tabSize} · indent ${settings.indentWidth} · ${settings.insertSpaces ? 'spaces' : 'tabs'}`,
-                    `yank ${settings.vimYankTarget} · delete ${settings.vimDeleteTarget} · paste ${settings.vimPasteSource}`,
-                  ].join('\n')}
-                >
-                  vim
-                </span>
-              )}
-              {showEditor && kind === 'markdown' && (
+              {settings.tabsEnabled && tabs.length > 0 ? (
+                <div className="main-tabs" role="tablist" aria-label="Open files">
+                  {tabs.map((tab) => {
+                    const isActive = tab.id === activeTabId
+                    const tabDirty = isActive ? dirty : tab.snapshot.dirty
+                    const tabName = tab.scratch ? tab.name : baseName(tab.path)
+                    return (
+                      <div
+                        key={tab.id}
+                        className={`main-tab ${isActive ? 'active' : ''}`}
+                        role="tab"
+                        aria-selected={isActive}
+                      >
+                        <button
+                          type="button"
+                          className="main-tab-label"
+                          title={tab.scratch ? tab.name : tab.path}
+                          onClick={() => activateTabById(tab.id)}
+                        >
+                          {tabDirty && (
+                            <span className="main-tab-dirty" aria-label="Unsaved changes" />
+                          )}
+                          <span className="main-tab-name">{tabName}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="main-tab-close"
+                          title="Close tab"
+                          aria-label={`Close ${tabName}`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void closeTabById(tab.id)
+                          }}
+                        >
+                          <span className="material-symbols-rounded">close</span>
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : activePath ? (
                 <>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Insert image or video"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <span className="material-symbols-rounded">add_photo_alternate</span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*,video/*"
-                    multiple
-                    hidden
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? [])
-                      event.target.value = ''
-                      void (async () => {
-                        for (const file of files) {
-                          const text = await insertMedia(file)
-                          if (text) insertTextRef.current?.(text)
-                        }
-                      })()
-                    }}
-                  />
+                  <span className="material-symbols-rounded head-icon">{activeType?.icon}</span>
+                  <span className="crumb" title={activePath}>
+                    {activePath}
+                  </span>
+                  {scratch && <span className="scratch-badge">temporary</span>}
+                  {dirty && <span className="dirty-dot" title="Unsaved changes" />}
+                </>
+              ) : (
+                <span className="crumb muted">mdlite</span>
+              )}
+              {activePath && (
+                <>
+                  {!tabsShown && <span className="spacer" />}
+                  <div className={`main-head-actions ${tabsShown ? 'fixed' : ''}`}>
+                    {scratch && tabsShown && <span className="scratch-badge">temporary</span>}
+                    {settings.vimEnabled && showEditor && (
+                      <span
+                        className="vim-badge"
+                        title={[
+                          'Vim keybindings',
+                          `leader ${settings.vimLeader === 'Space' ? 'Space' : settings.vimLeader}`,
+                          `${settings.vimRemaps.length} remaps · tab ${settings.tabSize} · indent ${settings.indentWidth} · ${settings.insertSpaces ? 'spaces' : 'tabs'}`,
+                          `yank ${settings.vimYankTarget} · delete ${settings.vimDeleteTarget} · paste ${settings.vimPasteSource}`,
+                        ].join('\n')}
+                      >
+                        vim
+                      </span>
+                    )}
+                    {showEditor && kind === 'markdown' && (
+                      <>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="Insert image or video"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          <span className="material-symbols-rounded">add_photo_alternate</span>
+                        </button>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*,video/*"
+                          multiple
+                          hidden
+                          onChange={(event) => {
+                            const files = Array.from(event.target.files ?? [])
+                            event.target.value = ''
+                            void (async () => {
+                              for (const file of files) {
+                                const text = await insertMedia(file)
+                                if (text) insertTextRef.current?.(text)
+                              }
+                            })()
+                          }}
+                        />
+                      </>
+                    )}
+                    {savedFlash && <span className="saved-flash">Saved</span>}
+                    {doc && doc.mtime > 0 && (
+                      <span className="meta">{formatRelativeTime(doc.mtime)}</span>
+                    )}
+                    {doc &&
+                      !doc.binary &&
+                      (kind === 'markdown' ||
+                        kind === 'text' ||
+                        (kind === 'html' && showEditor)) && (
+                        <button
+                          type="button"
+                          className={`icon-btn copy-btn ${copiedAt > 0 ? 'copied' : ''}`}
+                          title={showEditor ? 'Copy raw text' : 'Copy styled text'}
+                          onClick={() => void copyContent()}
+                        >
+                          <span className="material-symbols-rounded">
+                            {copiedAt > 0 ? 'check' : 'content_copy'}
+                          </span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title={settings.tabsEnabled ? 'Close tab (Ctrl+W)' : 'Close file (Ctrl+W)'}
+                      aria-label="Close file"
+                      onClick={() => void closeFile()}
+                    >
+                      <span className="material-symbols-rounded">close</span>
+                    </button>
+                  </div>
                 </>
               )}
-              {savedFlash && <span className="saved-flash">Saved</span>}
-              {doc && doc.mtime > 0 && <span className="meta">{formatRelativeTime(doc.mtime)}</span>}
-              {doc && !doc.binary && (kind === 'markdown' || kind === 'text' || (kind === 'html' && showEditor)) && (
-                <button
-                  type="button"
-                  className={`icon-btn copy-btn ${copiedAt > 0 ? 'copied' : ''}`}
-                  title={showEditor ? 'Copy raw text' : 'Copy styled text'}
-                  onClick={() => void copyContent()}
-                >
-                  <span className="material-symbols-rounded">
-                    {copiedAt > 0 ? 'check' : 'content_copy'}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="icon-btn"
-                title="Close file (Ctrl+W)"
-                aria-label="Close file"
-                onClick={() => void closeFile()}
-              >
-                <span className="material-symbols-rounded">close</span>
-              </button>
             </>
-          ) : (
-            <span className="crumb muted">mdlite</span>
           )}
         </header>
 
-        {!showSettings && !showTrash && conflictBanner}
+        {!showSettings && !showTrash && !folderView && conflictBanner}
 
         <div
           className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${fullMainWidth ? ' full' : ''}`}
@@ -1959,7 +2457,7 @@ export default function App() {
           style={mainBodyStyle}
           tabIndex={-1}
           onContextMenu={(event) => {
-            if (showSettings || showTrash || doc || roots.length === 0) return
+            if (showSettings || showTrash || (doc && !folderView) || roots.length === 0) return
             if ((event.target as HTMLElement).closest('.file-row')) return
             event.preventDefault()
             if (focusedRoot) {
@@ -1995,7 +2493,7 @@ export default function App() {
           </div>
         </div>
 
-        {findOpen && !showSettings && !showTrash && (
+        {findOpen && !showSettings && !showTrash && !folderView && (
           <FindBar
             value={findQuery}
             index={findIndex}
@@ -2008,9 +2506,11 @@ export default function App() {
           />
         )}
 
-        {doc && (
+        {doc && !folderView && (
           <PenOverlay
             key={`${doc.rootId}:${doc.path}`}
+            rootId={doc.rootId}
+            path={doc.path}
             active={penOpen && penEnabled}
             scrollRef={scrollRef}
             zoom={zoom}

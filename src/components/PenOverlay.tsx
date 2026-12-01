@@ -1,27 +1,36 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RelPath } from '../../shared/types'
 import { isDialogOpen } from '../lib/dialogs'
 import { HTML_SCROLL_EVENT } from '../lib/htmlDocument'
+import { loadOverlay, saveOverlay } from '../lib/overlayStore'
 import {
   PEN_DEFAULT_COLOR,
   PEN_ERASER_RADIUS,
   PEN_STROKE_WIDTH,
+  PEN_TEXT_LINE_HEIGHT,
+  PEN_TEXT_SIZE,
   canRedoPen,
   canUndoPen,
   commitPen,
   createPenHistory,
+  emptyPenScene,
   eraseAt,
   penContentPoint,
   penPoint,
-  penStrokes,
+  penScene,
   redoPen,
   undoPen,
   type PenHistory,
   type PenPoint,
+  type PenScene,
   type PenStroke,
+  type PenText,
   type PenTool,
 } from '../lib/pen'
 
 interface Props {
+  rootId: string
+  path: RelPath
   scrollRef: { current: HTMLDivElement | null }
   zoom: number
   contentScrollTop: () => number
@@ -36,7 +45,42 @@ interface PenActions {
   clear: () => void
 }
 
+interface TextEditor {
+  id: string | null
+  x: number
+  y: number
+  left: number
+  top: number
+  color: string
+  size: number
+  value: string
+}
+
+const TEXT_FONT = 'Inter, system-ui, sans-serif'
+const SAVE_DELAY = 350
+const leadingCache = new Map<number, number>()
+
+// Distance from the top of a CSS line box to the top of its text. The canvas
+// draws label text from its glyph top, while a textarea centres each line in a
+// line box, so the editor is shifted up by this half-leading to match.
+function halfLineLeading(fontSize: number): number {
+  if (!Number.isFinite(fontSize) || fontSize <= 0) return 0
+  const cached = leadingCache.get(fontSize)
+  if (cached !== undefined) return cached
+  const probe = document.createElement('span')
+  probe.textContent = 'Mg'
+  probe.style.cssText = `position:absolute;left:-10000px;top:0;visibility:hidden;white-space:pre;font-family:${TEXT_FONT};font-size:${fontSize}px;line-height:normal;padding:0;border:0;margin:0`
+  document.body.appendChild(probe)
+  const contentHeight = probe.getBoundingClientRect().height
+  probe.remove()
+  const leading = Math.max(0, (fontSize * PEN_TEXT_LINE_HEIGHT - contentHeight) / 2)
+  leadingCache.set(fontSize, leading)
+  return leading
+}
+
 export function PenOverlay({
+  rootId,
+  path,
   scrollRef,
   zoom,
   contentScrollTop,
@@ -46,7 +90,15 @@ export function PenOverlay({
 }: Props) {
   const layerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const historyRef = useRef<PenHistory>(createPenHistory())
+  const initialScene = useMemo(() => {
+    try {
+      return loadOverlay(localStorage, rootId, path) ?? emptyPenScene()
+    } catch {
+      return emptyPenScene()
+    }
+  }, [rootId, path])
+  const historyRef = useRef<PenHistory | null>(null)
+  if (historyRef.current === null) historyRef.current = createPenHistory(initialScene)
   const actionsRef = useRef<PenActions | null>(null)
   const redrawRef = useRef<() => void>(() => {})
   const zoomRef = useRef(zoom)
@@ -60,6 +112,15 @@ export function PenOverlay({
   const [color, setColor] = useState(PEN_DEFAULT_COLOR)
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
+  const [editor, setEditor] = useState<TextEditor | null>(null)
+  const editorRef = useRef<TextEditor | null>(null)
+  editorRef.current = editor
+  const editingIdRef = useRef<string | null>(null)
+  editingIdRef.current = editor?.id ?? null
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const saveTimerRef = useRef<number | null>(null)
+  const wasActiveRef = useRef(false)
+  const dirtyRef = useRef(false)
 
   toolRef.current = tool
   colorRef.current = color
@@ -68,6 +129,75 @@ export function PenOverlay({
   contentScrollByRef.current = contentScrollBy
   activeRef.current = active
   onCloseRef.current = onClose
+
+  const saveNow = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    if (!dirtyRef.current) return
+    const history = historyRef.current
+    if (!history) return
+    try {
+      if (saveOverlay(localStorage, rootId, path, penScene(history))) dirtyRef.current = false
+    } catch {
+      // ignore unavailable storage
+    }
+  }, [rootId, path])
+
+  const scheduleSave = useCallback(() => {
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null
+      saveNow()
+    }, SAVE_DELAY)
+  }, [saveNow])
+
+  const applyScene = useCallback(
+    (scene: PenScene) => {
+      const history = historyRef.current
+      if (!history) return
+      historyRef.current = commitPen(history, scene)
+      setCanUndo(canUndoPen(historyRef.current))
+      setCanRedo(canRedoPen(historyRef.current))
+      redrawRef.current()
+      dirtyRef.current = true
+      scheduleSave()
+    },
+    [scheduleSave],
+  )
+
+  const commitEditor = useCallback(
+    (keep: boolean) => {
+      const current = editorRef.current
+      editorRef.current = null
+      setEditor(null)
+      if (!current || !keep) return
+      const scene = penScene(historyRef.current!)
+      let texts = scene.texts
+      const value = current.value.trim()
+      if (current.id) {
+        texts = value
+          ? texts.map((text) => (text.id === current.id ? { ...text, text: value } : text))
+          : texts.filter((text) => text.id !== current.id)
+      } else {
+        if (!value) return
+        texts = [
+          ...texts,
+          {
+            id: crypto.randomUUID(),
+            x: current.x,
+            y: current.y,
+            text: value,
+            color: current.color,
+            size: current.size,
+          },
+        ]
+      }
+      applyScene({ strokes: scene.strokes, texts })
+    },
+    [applyScene],
+  )
 
   useEffect(() => {
     redrawRef.current()
@@ -78,13 +208,45 @@ export function PenOverlay({
   }, [active])
 
   useEffect(() => {
+    redrawRef.current()
+  }, [editor?.id])
+
+  useLayoutEffect(() => {
+    const field = textareaRef.current
+    if (!field) return
+    field.style.width = '1px'
+    field.style.height = 'auto'
+    const width = Math.max(80, field.scrollWidth + 2)
+    const height = Math.max(field.scrollHeight, field.offsetHeight)
+    field.style.width = `${width}px`
+    field.style.height = `${height}px`
+    const fontSize = parseFloat(getComputedStyle(field).fontSize)
+    field.style.transform = `translateY(${-halfLineLeading(fontSize)}px)`
+  }, [editor, zoom])
+
+  useEffect(() => {
+    if (active) {
+      wasActiveRef.current = true
+      return
+    }
+    if (wasActiveRef.current) {
+      wasActiveRef.current = false
+      saveNow()
+    }
+  }, [active, saveNow])
+
+  useEffect(() => {
+    return () => saveNow()
+  }, [saveNow])
+
+  useEffect(() => {
     const layer = layerRef.current
     const canvas = canvasRef.current
     if (!layer || !canvas) return
 
     let activeStroke: PenStroke | null = null
     let erasing = false
-    let eraseWorking: PenStroke[] = []
+    let eraseWorking: PenScene = emptyPenScene()
 
     const context = () => canvas.getContext('2d')
 
@@ -109,16 +271,64 @@ export function PenOverlay({
       ctx.stroke()
     }
 
-    const redraw = (strokes: PenStroke[] = penStrokes(historyRef.current)) => {
+    const drawText = (text: PenText) => {
+      const ctx = context()
+      if (!ctx) return
+      ctx.fillStyle = text.color
+      ctx.font = `${text.size}px ${TEXT_FONT}`
+      ctx.textBaseline = 'top'
+      const lines = text.text.split('\n')
+      lines.forEach((line, index) => {
+        ctx.fillText(line, text.x, text.y + index * text.size * PEN_TEXT_LINE_HEIGHT)
+      })
+    }
+
+    const textBounds = (text: PenText) => {
+      const ctx = context()
+      if (!ctx) return null
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.font = `${text.size}px ${TEXT_FONT}`
+      const lines = text.text.split('\n')
+      let width = 1
+      for (const line of lines) width = Math.max(width, ctx.measureText(line).width)
+      ctx.restore()
+      return {
+        x: text.x,
+        y: text.y,
+        width,
+        height: Math.max(1, lines.length) * text.size * PEN_TEXT_LINE_HEIGHT,
+      }
+    }
+
+    const textHit = (text: PenText, point: PenPoint, radius: number): boolean => {
+      const bounds = textBounds(text)
+      if (!bounds) return false
+      return (
+        point.x >= bounds.x - radius &&
+        point.x <= bounds.x + bounds.width + radius &&
+        point.y >= bounds.y - radius &&
+        point.y <= bounds.y + bounds.height + radius
+      )
+    }
+
+    const eraseScene = (scene: PenScene, point: PenPoint): PenScene => ({
+      strokes: eraseAt(scene.strokes, point, PEN_ERASER_RADIUS),
+      texts: scene.texts.filter((text) => !textHit(text, point, PEN_ERASER_RADIUS)),
+    })
+
+    const redraw = (scene: PenScene = penScene(historyRef.current!)) => {
       const ctx = context()
       if (!ctx) return
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
+      const texts = scene.texts.filter((text) => text.id !== editingIdRef.current)
       const content = scrollRef.current?.querySelector<HTMLElement>('.main-zoom')
       if (!content) {
-        for (const stroke of strokes) drawStroke(stroke)
+        for (const stroke of scene.strokes) drawStroke(stroke)
+        for (const text of texts) drawText(text)
         if (activeStroke) drawStroke(activeStroke)
         return
       }
@@ -129,38 +339,40 @@ export function PenOverlay({
       ctx.translate(contentRect.left - canvasRect.left, contentRect.top - canvasRect.top)
       ctx.scale(scale, scale)
       ctx.translate(0, -contentScrollTopRef.current())
-      for (const stroke of strokes) drawStroke(stroke)
+      for (const stroke of scene.strokes) drawStroke(stroke)
+      for (const text of texts) drawText(text)
       if (activeStroke) drawStroke(activeStroke)
       ctx.restore()
     }
     redrawRef.current = redraw
 
-    const commit = (strokes: PenStroke[]) => {
-      historyRef.current = commitPen(historyRef.current, strokes)
-      setCanUndo(canUndoPen(historyRef.current))
-      setCanRedo(canRedoPen(historyRef.current))
-      redraw()
+    const commit = (scene: PenScene) => {
+      applyScene(scene)
     }
 
     const undo = () => {
       if (activeStroke) return
-      historyRef.current = undoPen(historyRef.current)
+      historyRef.current = undoPen(historyRef.current!)
       setCanUndo(canUndoPen(historyRef.current))
       setCanRedo(canRedoPen(historyRef.current))
       redraw()
+      dirtyRef.current = true
+      scheduleSave()
     }
 
     const redo = () => {
       if (activeStroke) return
-      historyRef.current = redoPen(historyRef.current)
+      historyRef.current = redoPen(historyRef.current!)
       setCanUndo(canUndoPen(historyRef.current))
       setCanRedo(canRedoPen(historyRef.current))
       redraw()
+      dirtyRef.current = true
+      scheduleSave()
     }
 
     const clear = () => {
       if (activeStroke) return
-      commit([])
+      commit(emptyPenScene())
     }
 
     actionsRef.current = { undo, redo, clear }
@@ -214,14 +426,51 @@ export function PenOverlay({
       )
     }
 
+    const openEditor = (event: PointerEvent, point: PenPoint) => {
+      const scene = penScene(historyRef.current!)
+      let hit: PenText | null = null
+      for (let index = scene.texts.length - 1; index >= 0; index--) {
+        const text = scene.texts[index]!
+        if (textHit(text, point, 0)) {
+          hit = text
+          break
+        }
+      }
+      const content = scrollRef.current?.querySelector<HTMLElement>('.main-zoom')
+      const canvasRect = canvas.getBoundingClientRect()
+      const contentRect = content?.getBoundingClientRect()
+      const scale = zoomRef.current > 0 ? zoomRef.current : 1
+      const scrollTop = contentScrollTopRef.current()
+      const x = hit ? hit.x : point.x
+      const y = hit ? hit.y : point.y
+      setEditor({
+        id: hit?.id ?? null,
+        x,
+        y,
+        left: contentRect ? contentRect.left - canvasRect.left + x * scale : event.clientX - canvasRect.left,
+        top: contentRect ? contentRect.top - canvasRect.top + (y - scrollTop) * scale : event.clientY - canvasRect.top,
+        color: hit ? hit.color : colorRef.current,
+        size: hit ? hit.size : PEN_TEXT_SIZE,
+        value: hit ? hit.text : '',
+      })
+    }
+
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return
       event.preventDefault()
+      if (editorRef.current) {
+        commitEditor(true)
+        return
+      }
+      if (toolRef.current === 'text') {
+        openEditor(event, position(event))
+        return
+      }
       canvas.setPointerCapture(event.pointerId)
       const point = position(event)
       if (toolRef.current === 'eraser') {
         erasing = true
-        eraseWorking = eraseAt(penStrokes(historyRef.current), point, PEN_ERASER_RADIUS)
+        eraseWorking = eraseScene(penScene(historyRef.current!), point)
         redraw(eraseWorking)
         return
       }
@@ -233,8 +482,8 @@ export function PenOverlay({
       if (!erasing && !activeStroke) return
       const point = position(event)
       if (erasing) {
-        const next = eraseAt(eraseWorking, point, PEN_ERASER_RADIUS)
-        if (next.length !== eraseWorking.length) {
+        const next = eraseScene(eraseWorking, point)
+        if (next.strokes.length !== eraseWorking.strokes.length || next.texts.length !== eraseWorking.texts.length) {
           eraseWorking = next
           redraw(eraseWorking)
         }
@@ -271,17 +520,20 @@ export function PenOverlay({
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
       if (erasing) {
         erasing = false
-        const changed = eraseWorking.length !== penStrokes(historyRef.current).length
-        const strokes = eraseWorking
-        eraseWorking = []
-        if (changed) commit(strokes)
+        const before = penScene(historyRef.current!)
+        const changed =
+          eraseWorking.strokes.length !== before.strokes.length ||
+          eraseWorking.texts.length !== before.texts.length
+        const next = eraseWorking
+        eraseWorking = emptyPenScene()
+        if (changed) commit(next)
         else redraw()
         return
       }
       const stroke = activeStroke
       if (!stroke) return
       activeStroke = null
-      commit([...penStrokes(historyRef.current), stroke])
+      commit({ strokes: [...penScene(historyRef.current!).strokes, stroke], texts: penScene(historyRef.current!).texts })
     }
 
     const onWheel = (event: WheelEvent) => {
@@ -294,6 +546,8 @@ export function PenOverlay({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!activeRef.current || isDialogOpen()) return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea')) return
       if (event.key === 'Escape') {
         event.preventDefault()
         if (activeStroke) {
@@ -302,15 +556,13 @@ export function PenOverlay({
         }
         if (erasing) {
           erasing = false
-          eraseWorking = []
+          eraseWorking = emptyPenScene()
           redraw()
         }
         onCloseRef.current()
         return
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-      const target = event.target
-      if (target instanceof HTMLElement && target.closest('input, textarea')) return
       if (event.key === 'z' || event.key === 'Z') {
         event.preventDefault()
         if (event.shiftKey) redo()
@@ -345,11 +597,41 @@ export function PenOverlay({
       canvas.removeEventListener('wheel', onWheel)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [scrollRef])
+  }, [applyScene, commitEditor, scheduleSave, scrollRef])
 
   return (
     <div className={`pen-layer ${active ? 'active' : ''}`} ref={layerRef}>
       <canvas ref={canvasRef} className="pen-canvas" aria-label="Drawing overlay" />
+      {editor && (
+        <textarea
+          ref={textareaRef}
+          className="pen-text-editor"
+          autoFocus
+          rows={1}
+          wrap="off"
+          value={editor.value}
+          style={{
+            left: editor.left,
+            top: editor.top,
+            color: editor.color,
+            fontSize: `${editor.size * (zoom > 0 ? zoom : 1)}px`,
+            lineHeight: PEN_TEXT_LINE_HEIGHT,
+          }}
+          onChange={(event) => setEditor({ ...editor, value: event.target.value })}
+          onBlur={() => commitEditor(true)}
+          onKeyDown={(event) => {
+            event.stopPropagation()
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              commitEditor(false)
+            }
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault()
+              commitEditor(true)
+            }
+          }}
+        />
+      )}
       <div className="pen-toolbar">
         <button
           type="button"
@@ -363,8 +645,18 @@ export function PenOverlay({
         </button>
         <button
           type="button"
+          className={`icon-btn ${tool === 'text' ? 'active' : ''}`}
+          title="Text: click the page to add a label"
+          aria-label="Text"
+          aria-pressed={tool === 'text'}
+          onClick={() => setTool('text')}
+        >
+          <span className="material-symbols-rounded">text_fields</span>
+        </button>
+        <button
+          type="button"
           className={`icon-btn ${tool === 'eraser' ? 'active' : ''}`}
-          title="Eraser: removes whole strokes"
+          title="Eraser: removes whole strokes and text"
           aria-label="Eraser"
           aria-pressed={tool === 'eraser'}
           onClick={() => setTool('eraser')}

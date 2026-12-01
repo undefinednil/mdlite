@@ -8,9 +8,10 @@ The [documentation index](docs/README.md) is the canonical list. It gives the re
 
 ## Run
 
-Requires Node `^20.19.0` or `>=22.12.0`, Rust 1.77+ (`rustup`), and the Xcode command line tools on macOS (or the MSVC build tools on Windows).
+Requires [mise](https://mise.jdx.dev). Run `mise install` to get the Node.js 26 and Rust 1.99 pinned in `mise.toml`; the machine needs no separate Node or rustup install. macOS needs the Xcode command line tools, Windows the MSVC build tools.
 
 ```bash
+mise install
 npm install
 npm run dev          # dev window with hot reload
 ```
@@ -54,7 +55,7 @@ Images and video are served through the Tauri asset protocol, because a webview 
 
 ## Behaviour
 
-One or more root folders can be active at a time. The sidebar shows a root row for each active root, and every root supports the same file operations. With one root the root row is hidden, so its contents look like a normal single-folder tree. Markdown opens in a reading view or in CodeMirror with Vim keybindings, and search covers file names and file contents across the active roots that have search turned on. The root list can be empty; Settings can add folders and toggle which ones appear in the tree. Files can be created, renamed, moved, copied, trashed and restored. Drag a tree row onto a folder to move it, or onto the empty space below a root to move it to that root. The sidebar history button opens the recent-files list. Images, SVG and Excalidraw drawings open in place; videos embedded in Markdown play in the reading view. Dropped text files open as temporary files and are not copied into the folder. A pen button next to the edit toggle turns the main area into a drawing surface for presentations; the drawing is anchored to the note, follows its scroll and the app's zoom, and stays until the open file changes or the pen is cleared. See [Features](docs/features.md) for each area and its limits.
+One or more root folders can be active at a time. The sidebar shows a root row for each active root, and every root supports the same file operations. With one root the root row is hidden, so its contents look like a normal single-folder tree. Markdown opens in a reading view or in CodeMirror with Vim keybindings, and search covers file names and file contents across the active roots that have search turned on. With tabs on, files stay open in the top bar and keep their draft and edit or view state when you switch; the save prompt appears when a tab or the app closes. The root list can be empty; Settings can add folders and toggle which ones appear in the tree. Files can be created, renamed, moved, copied, trashed and restored. Drag a tree row onto a folder to move it, or onto the empty space below a root to move it to that root. The sidebar history button opens the recent-files list. Images, SVG and Excalidraw drawings open in place; videos embedded in Markdown play in the reading view. Dropped text files open as temporary files and are not copied into the folder. A pen button next to the edit toggle turns the main area into a drawing surface for presentations, with freehand strokes and text labels; the overlay is anchored to the note, follows its scroll and the app's zoom, and is kept per file across switches. See [Features](docs/features.md) for each area and its limits.
 
 ## Settings
 

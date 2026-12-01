@@ -44,6 +44,8 @@ pub struct AppSettings {
     pub sidebar_width: u32,
     pub show_mode_toggle: bool,
     pub show_pen_button: bool,
+    pub tabs_enabled: bool,
+    pub tab_limit: bool,
     pub shortcuts: BTreeMap<String, String>,
 }
 
@@ -69,6 +71,8 @@ impl Default for AppSettings {
             sidebar_width: 296,
             show_mode_toggle: true,
             show_pen_button: true,
+            tabs_enabled: true,
+            tab_limit: false,
             shortcuts: BTreeMap::new(),
         }
     }

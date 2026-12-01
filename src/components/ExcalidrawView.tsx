@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ComponentProps } from 'react'
 import { Excalidraw } from '@excalidraw/excalidraw'
 import type { RelPath } from '../../shared/types'
+import { sameScene, sceneSnapshot, type SceneSnapshot } from '../lib/excalidrawScene'
 import '@excalidraw/excalidraw/index.css'
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
   editing: boolean
   onChange: (value: string) => void
 }
+
+type SceneChange = NonNullable<ComponentProps<typeof Excalidraw>['onChange']>
 
 function parseScene(content: string) {
   try {
@@ -46,28 +49,22 @@ function serialize(elements: readonly unknown[], appState: { viewBackgroundColor
   )
 }
 
-function sceneSignature(
-  elements: readonly Record<string, unknown>[],
-  appState: { viewBackgroundColor?: string; gridSize?: number | null },
-  files: Record<string, unknown>,
-) {
-  const elementBits = elements
-    .map((element) => `${element.id ?? ''}:${element.version ?? ''}:${element.versionNonce ?? ''}`)
-    .join('|')
-  return `${elementBits}|${appState.viewBackgroundColor ?? ''}|${appState.gridSize ?? ''}|${Object.keys(files).sort().join(',')}`
-}
-
 export default function ExcalidrawView({ path, content, editing, onChange }: Props) {
   const initialData = useMemo(() => parseScene(content), [path])
   const bootRef = useRef(true)
   const firstChangeRef = useRef(true)
-  const lastSignatureRef = useRef(
-    sceneSignature(
+  const editingRef = useRef(editing)
+  editingRef.current = editing
+  const changeRef = useRef(onChange)
+  changeRef.current = onChange
+  const sceneRef = useRef<SceneSnapshot | null>(null)
+  if (sceneRef.current === null) {
+    sceneRef.current = sceneSnapshot(
       initialData.elements as readonly Record<string, unknown>[],
       initialData.appState,
       initialData.files as Record<string, unknown>,
-    ),
-  )
+    )
+  }
   const hostRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -79,28 +76,32 @@ export default function ExcalidrawView({ path, content, editing, onChange }: Pro
     return () => clearTimeout(timer)
   }, [path])
 
+  // Excalidraw reports every store update here, including zoom and scroll.
+  // sameScene is allocation-free, so moving the view costs one cheap pass over
+  // the elements instead of a signature string and a JSON write.
+  const handleChange = useCallback<SceneChange>(
+    (elements, appState, files) => {
+      if (!editingRef.current) return
+      const sceneElements = elements as readonly Record<string, unknown>[]
+      const nextFiles = files as Record<string, unknown>
+      if (sameScene(sceneRef.current!, sceneElements, appState, nextFiles)) return
+      sceneRef.current = sceneSnapshot(sceneElements, appState, nextFiles)
+      if (bootRef.current && firstChangeRef.current) {
+        firstChangeRef.current = false
+        return
+      }
+      changeRef.current(serialize(elements, appState, nextFiles))
+    },
+    [],
+  )
+
   return (
     <div className="excalidraw-host" ref={hostRef}>
       <Excalidraw
         theme="light"
         initialData={initialData}
         viewModeEnabled={!editing}
-        onChange={(elements, appState, files) => {
-          if (!editing) return
-          const nextFiles = files as Record<string, unknown>
-          const signature = sceneSignature(
-            elements as readonly Record<string, unknown>[],
-            appState,
-            nextFiles,
-          )
-          if (signature === lastSignatureRef.current) return
-          lastSignatureRef.current = signature
-          if (bootRef.current && firstChangeRef.current) {
-            firstChangeRef.current = false
-            return
-          }
-          onChange(serialize(elements, appState, nextFiles))
-        }}
+        onChange={handleChange}
       />
     </div>
   )

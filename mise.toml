@@ -1,0 +1,9 @@
+[tools]
+node = "26"
+rust = "1.99"
+
+# Keep rustup and cargo inside mise's data directory so the toolchains belong to
+# mise alone and nothing Rust lives in ~/.cargo or ~/.rustup.
+[settings.rust]
+rustup_home = "~/.local/share/mise/rustup"
+cargo_home = "~/.local/share/mise/cargo"

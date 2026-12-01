@@ -2,14 +2,44 @@
 
 ## Prerequisites
 
-- Node.js `^20.19.0` or `>=22.12.0`.
-- Rust 1.77 or newer with `rustup`.
+[mise](https://mise.jdx.dev) installs every tool this project needs. `mise.toml` pins Node.js 26 and Rust 1.99, and keeps rustup, cargo and the toolchains inside mise's own data directory, so the machine needs no separate Node.js, nvm or rustup install.
+
+1. Install mise: `curl https://mise.run | sh`, or `brew install mise` on macOS.
+2. Activate it in your shell: `echo 'eval "$(mise activate zsh)"' >> ~/.zshrc`, then open a new terminal. See [mise shell setup](https://mise.jdx.dev/shell-setup.html) for bash, fish and PowerShell.
+3. Run `mise install` in the repository to install the pinned versions.
+
+`mise exec -- <command>` runs one command with those tools without shell activation. Plain `npm` and `cargo` work once mise is activated.
+
 - macOS: Xcode command line tools.
 - Windows: Visual Studio Build Tools with the C++ workload, and WebView2 (preinstalled on Windows 10 and 11).
 
 Use npm. The repository has a `package-lock.json` and the scripts assume npm. The declared library versions are in [Tech stack](tech-stack.md). Repo code conventions and the full definition of done are in [AGENTS.md](../AGENTS.md).
 
+### Toolchain
+
+`mise.toml` is the only place the tool versions live:
+
+```toml
+[tools]
+node = "26"
+rust = "1.99"
+
+[settings.rust]
+rustup_home = "~/.local/share/mise/rustup"
+cargo_home = "~/.local/share/mise/cargo"
+```
+
+- `mise install` installs the pinned versions. `mise upgrade` moves a pinned line forward, for example from 26.13.1 to the newest 26.x.
+- Node.js lives in `~/.local/share/mise/installs/node/26` and brings its own `npm`.
+- `rustup`, `cargo` and `rustc` are in `~/.local/share/mise/cargo/bin`, and the toolchains in `~/.local/share/mise/rustup`. mise sets `RUSTUP_TOOLCHAIN`, so `cargo` uses the pinned version without a `rust-toolchain.toml`.
+- Do not install Node.js or Rust another way. A Homebrew `node` or a rustup install in `~/.cargo` can sit earlier in `PATH` and shadow the pinned version.
+- Add a tool by editing `mise.toml` and running `mise install`. Do not use `npm install -g` or `cargo install` for anything the app needs.
+
+`mise ls` shows what resolves in the repository. `mise doctor` explains why a version does not match.
+
 ## Run the app
+
+The commands below assume the shell has mise activated. Without activation, put `mise exec --` in front of each one, for example `mise exec -- npm install`.
 
 ```bash
 npm install
@@ -37,7 +67,7 @@ On macOS the result is `src-tauri/target/release/bundle/macos/mdlite.app`. On Wi
 Windows builds must run on Windows; Tauri does not cross-compile.
 
 1. Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/vs/features/cplusplus/) with the "Desktop development with C++" workload. This provides the linker and resource compiler Rust needs; you do not write any C or C++.
-2. Install Rust from [rustup.rs](https://rustup.rs) with the MSVC toolchain, and Node.js `^20.19.0` or `>=22.12.0`.
+2. Install mise and activate it in PowerShell, then run `mise install`. rustup installs the MSVC toolchain by default because the Build Tools are present.
 3. Run `npm ci`, then `npm run bundle` or `npm run bundle:win`.
 
 The installer lands in `src-tauri/target/release/bundle/nsis/mdlite_0.1.0_x64-setup.exe`. WebView2 is preinstalled on Windows 10 and 11. The CI workflow builds the same installer on `windows-latest`, so a tag produces a Windows installer without a Windows machine.
@@ -61,7 +91,7 @@ The installer lands in `src-tauri/target/release/bundle/nsis/mdlite_0.1.0_x64-se
 
 ## Checks
 
-Run this before calling a change done:
+Run this before calling a change done, in a shell with the tools from `mise.toml` on `PATH`:
 
 ```bash
 npm run check
@@ -121,7 +151,7 @@ This catches target-specific code errors but does not produce an installer. Buil
 
 ## Self-test
 
-The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, the pen shortcut and persistence, editor pen zoom, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
+The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, tabs switching and closing, the pen shortcut and persistence, editor pen zoom, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
 
 The manual steps remain useful when you want to inspect the full report:
 
@@ -180,7 +210,7 @@ If macOS keeps showing an old Dock icon, see [Troubleshooting: old icon](trouble
 
 ## CI
 
-`.github/workflows/desktop.yml` runs on a `v*` tag or manual dispatch.
+`.github/workflows/desktop.yml` runs on a `v*` tag or manual dispatch. It does not use mise; it installs Node.js 22 and stable Rust with the standard GitHub actions, so its tool versions can differ from `mise.toml`.
 
 - The `windows` job runs on `windows-latest`: `npm ci`, `npm run typecheck`, `npm test`, `cargo test --manifest-path src-tauri/Cargo.toml`, then `npm run bundle:win`. It uploads the NSIS output and any MSI output.
 - The `macos` job runs on `macos-latest` with the same test steps, then `npm run bundle:mac`. It uploads the `.app`.

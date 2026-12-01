@@ -55,6 +55,30 @@ export function scrollHalfPage(view: EditorView, forward: boolean): boolean {
   return true
 }
 
+// In visual mode the selection must grow, not collapse to a cursor. The vim
+// engine's counted j and k extend a charwise, linewise or blockwise selection
+// and keep visual mode, so run those and then keep the cursor's screen row.
+export function scrollVisualHalfPage(view: EditorView, forward: boolean): boolean {
+  const cm = getCM(view)
+  if (!cm) return false
+  const range = view.state.selection.main
+  const target = view.moveVertically(range, forward, halfPageDelta(view.scrollDOM.clientHeight))
+  const lines = Math.abs(
+    view.state.doc.lineAt(target.head).number - view.state.doc.lineAt(range.head).number,
+  )
+  const rect = view.scrollDOM.getBoundingClientRect()
+  const start = view.coordsAtPos(range.head)
+  const margin = start ? Math.max(0, start.top - rect.top) : 0
+  Vim.handleKey(cm, `${Math.max(1, lines)}${forward ? 'j' : 'k'}`, 'user')
+  const next = view.state.selection.main.head
+  if (next === range.head) return false
+  const effect = start
+    ? EditorView.scrollIntoView(next, { y: 'start', yMargin: margin })
+    : undefined
+  view.dispatch({ effects: effect, scrollIntoView: !effect })
+  return true
+}
+
 // Move the cursor to the first or last visible line without scrolling.
 export function cursorToScreenEdge(view: EditorView, edge: 'top' | 'bottom'): boolean {
   const scroller = view.scrollDOM
@@ -200,14 +224,16 @@ export function editorKeyExtensions({
             return false
           }
           const current = getShortcuts()
-          const insertMode = getCM(view)?.state.vim?.insertMode === true
+          const vimState = getCM(view)?.state.vim
+          const insertMode = vimState?.insertMode === true
+          const visualMode = vimState?.visualMode === true
           if (!insertMode && matchesCommand(current, 'editor.halfPageDown', event)) {
             event.preventDefault()
-            return scrollHalfPage(view, true)
+            return visualMode ? scrollVisualHalfPage(view, true) : scrollHalfPage(view, true)
           }
           if (!insertMode && matchesCommand(current, 'editor.halfPageUp', event)) {
             event.preventDefault()
-            return scrollHalfPage(view, false)
+            return visualMode ? scrollVisualHalfPage(view, false) : scrollHalfPage(view, false)
           }
           if (matchesCommand(current, 'editor.pageDown', event)) {
             event.preventDefault()

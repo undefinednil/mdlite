@@ -50,7 +50,8 @@ Read `docs/mdlite-frontend-styling/SKILL.md` before any UI change. It is the sty
 ## Interaction rules
 
 - Shortcuts are commands, not hardcoded keys. Add the command to `SHORTCUT_COMMANDS`, remove the binding from `RESERVED_BINDINGS`, match with `matchesCommand`, and let Settings list it. A key that stays fixed must not be presented as a configurable shortcut.
-- One close-page command closes the current page: the open file, Settings or the trash. Route every page through the same branch and allow it while a page input has focus. Do not add per-page close shortcuts.
+- One close-page command closes the current page: the active tab, Settings or the trash. Route every page through the same branch and allow it while a page input has focus. Do not add per-page close shortcuts.
+- Tabs are captured session snapshots, not extra sessions: keep each tab's draft, mode, conflict and scratch when switching, and restore it without reading the file again. Switching tabs, a folder, Settings or the trash never settles or prompts; the save prompt belongs to closing a tab, closing the window, and file operations that mutate the file. Tab order and the five-tab limit live in `src/lib/tabs.ts`; with the limit on, the newest tab is on the left and opening a sixth settles and closes the oldest.
 - Escape closes the active transient surface: dialog first, then the finder or palette, then the pen, then the page. Guard transient handlers with `isDialogOpen()`.
 - Plain keys belong to a focused text field. `Ctrl+U` clears writable inputs outside the editor; the editor keeps its own `Ctrl+U`. When focus is inside the HTML iframe, forward app keys through the bridge, but leave plain page keys with the page.
 - A shortcut that opens a dialog must also make the dialog usable with the mouse: rows are buttons, outside click closes, and the same overlay look is used.
@@ -73,8 +74,8 @@ Read `docs/mdlite-frontend-styling/SKILL.md` before any UI change. It is the sty
 - HTML zoom belongs to the iframe's injected script, not the app's main zoom. HTML view is full width and the main zoom leaves it alone; the preview handles `Ctrl`/`Cmd` + wheel and `Ctrl`/`Cmd` + `+`, `-`, `0` locally and consumes those keys. Do not reintroduce app-level HTML zoom.
 - The iframe bridge is the only way to reach the preview. It forwards scroll and app keys, handles preview-local zoom, and keeps the sandbox opaque.
 - Pen strokes live in content coordinates. Use the real scrolling element: `.main-body` for the reading view, `.cm-scroller` for the editor, and the reported iframe scroll for HTML. Compose the canvas transform as translate to the content origin, scale by the app zoom, then translate by `-scrollTop`; the pointer mapping is the inverse.
-- Keep the pen mounted while the document is open and toggle it with an `active` prop. Key it by the document path so a file change clears it; do not lift stroke history unless drawings must survive across documents.
-- Pen Close and Escape keep the drawing; the pen's Clear is undoable; a file change or close clears it. Keep the canvas viewport-sized; never build a document-sized canvas.
+- Keep the pen mounted while the document is open and toggle it with an `active` prop. Key it by the document path so a file change loads that file's stored scene; the scene lives in the webview store per root and path, not in the note.
+- Pen Close and Escape keep the drawing; the pen's Clear is undoable; a file change keeps the drawing because it is stored per root and path. Strokes and text live in content coordinates, and the store keeps them bounded by the overlay caps. Keep the canvas viewport-sized; never build a document-sized canvas.
 - The painting follows the preview's scroll but not the iframe's own zoom. Do not mix the app's main zoom with iframe zoom.
 
 ## Rust core
@@ -106,7 +107,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `npm test` runs every file matching the `src/**/*.test.ts` glob in the `test` script. A new test file runs without editing the script.
 - Rust tests are `#[cfg(test)] mod tests` inside the module they cover and use a fresh temp directory per test. Add one for a new path rule, file operation or config rule.
 - Run the packaged self-test after changing Tauri commands, the asset protocol, the dialogs or the first screen. Build with `VITE_MDLITE_SELFTEST=1 npx tauri build --bundles app`, run it with `MDLITE_CONFIG` and `MDLITE_ROOT` pointing at a throwaway folder, check `temp/__selftest.json`, then quit and delete the folder. Never point it at a real vault. `npm run e2e` automates that loop and fails when a keyboard-shortcut check fails.
-- Run `npm run e2e` when a shortcut, overlay, page lifecycle, root folder, pen or first-screen interaction changes. It covers the shortcut catalogue, two active roots as normal root rows with per-root file creation, root visibility toggles, recent files, drag-move, page close, sidebar width, view-button toggles, pen persistence and zoom, `Ctrl+U` and Escape.
+- Run `npm run e2e` when a shortcut, overlay, page lifecycle, root folder, pen or first-screen interaction changes. It covers the shortcut catalogue, two active roots as normal root rows with per-root file creation, root visibility toggles, recent files, drag-move, page close, sidebar width, view-button toggles, pen persistence and zoom, tabs switching and closing, `Ctrl+U` and Escape.
 - For a UI lifecycle, assert what proves it: the same element across a toggle, a new element after a file change, or the layer active/inactive.
 - For canvas or pen transforms, add a pixel check with a synthetic pointer stroke and patch pointer capture in the test. Cover the editor and iframe scrollers, not only Markdown.
 - If a packaged check is flaky and unrelated, report it separately; do not delete or weaken it.
@@ -162,7 +163,7 @@ Each of these covers a bug this app has already had. Check them before reporting
 - Are icon-only buttons labelled, and are controls real buttons or labelled inputs?
 - If Markdown changed, does it still pass through DOMPurify, and is Mermaid still strict?
 - Is the HTML iframe still sandboxed without `allow-same-origin`?
-- Is a dirty file still handled through `confirmSave` before the view changes?
+- Is a dirty file still handled through `confirmSave` before a tab closes, the window closes, or a file operation mutates it, and does switching tabs skip the prompt?
 - If a cap or debounce changed, is that the point of the change?
 - Does a new test file match `src/**/*.test.ts`, so `npm test` discovers it?
 - Does a changed shortcut go through `SHORTCUT_COMMANDS` and `matchesCommand`, and is it absent from the reserved list?

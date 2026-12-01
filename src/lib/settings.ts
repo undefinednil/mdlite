@@ -20,5 +20,7 @@ export const defaultAppSettings: AppSettings = {
   sidebarWidth: 296,
   showModeToggle: true,
   showPenButton: true,
+  tabsEnabled: true,
+  tabLimit: false,
   shortcuts: {},
 }

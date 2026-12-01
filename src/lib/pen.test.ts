@@ -5,6 +5,7 @@ import {
   PEN_ERASER_RADIUS,
   PEN_HISTORY_LIMIT,
   PEN_STROKE_WIDTH,
+  PEN_TEXT_SIZE,
   canRedoPen,
   canUndoPen,
   commitPen,
@@ -14,11 +15,14 @@ import {
   penAvailable,
   penContentPoint,
   penPoint,
-  penStrokes,
+  penScene,
   redoPen,
+  sanitizePenScene,
   strokeHit,
   undoPen,
+  type PenScene,
   type PenStroke,
+  type PenText,
 } from './pen'
 
 const view = {
@@ -34,6 +38,17 @@ const stroke = (points: [number, number][]): PenStroke => ({
   color: '#000000',
   width: PEN_STROKE_WIDTH,
 })
+
+const text = (value: string): PenText => ({
+  id: 'text-1',
+  x: 10,
+  y: 20,
+  text: value,
+  color: PEN_DEFAULT_COLOR,
+  size: PEN_TEXT_SIZE,
+})
+
+const scene = (strokes: PenStroke[] = [], texts: PenText[] = []): PenScene => ({ strokes, texts })
 
 test('the pen is offered for every document in view mode except excalidraw', () => {
   assert.equal(penAvailable(view), true)
@@ -61,53 +76,70 @@ test('content points undo the zoom scale', () => {
   assert.deepEqual(penContentPoint(rect, 1, 140, 160, 100), { x: 100, y: 200 })
 })
 
-test('undo and redo walk the committed states', () => {
+test('undo and redo walk the committed scenes', () => {
   let history = createPenHistory()
   assert.equal(canUndoPen(history), false)
   assert.equal(canRedoPen(history), false)
-  assert.deepEqual(penStrokes(history), [])
+  assert.deepEqual(penScene(history), scene())
 
   const first = stroke([[0, 0], [10, 10]])
   const second = stroke([[20, 20], [30, 30]])
-  history = commitPen(history, [first])
-  history = commitPen(history, [first, second])
-  assert.deepEqual(penStrokes(history), [first, second])
+  history = commitPen(history, scene([first]))
+  history = commitPen(history, scene([first, second]))
+  assert.deepEqual(penScene(history).strokes, [first, second])
   assert.equal(canUndoPen(history), true)
 
   history = undoPen(history)
-  assert.deepEqual(penStrokes(history), [first])
+  assert.deepEqual(penScene(history).strokes, [first])
   assert.equal(canRedoPen(history), true)
 
   history = undoPen(history)
-  assert.deepEqual(penStrokes(history), [])
+  assert.deepEqual(penScene(history).strokes, [])
   assert.deepEqual(undoPen(history), history)
 
   history = redoPen(history)
-  assert.deepEqual(penStrokes(history), [first])
+  assert.deepEqual(penScene(history).strokes, [first])
   history = redoPen(history)
-  assert.deepEqual(penStrokes(history), [first, second])
+  assert.deepEqual(penScene(history).strokes, [first, second])
   assert.deepEqual(redoPen(history), history)
+})
+
+test('text and strokes share one history', () => {
+  let history = createPenHistory()
+  const label = text('hello')
+  history = commitPen(history, scene([], [label]))
+  history = commitPen(history, scene([stroke([[0, 0]])], [label]))
+
+  assert.equal(penScene(history).strokes.length, 1)
+  assert.deepEqual(penScene(history).texts, [label])
+
+  history = undoPen(history)
+  assert.equal(penScene(history).strokes.length, 0)
+  assert.deepEqual(penScene(history).texts, [label])
 })
 
 test('a new stroke after undo drops the redo states', () => {
   let history = createPenHistory()
   const first = stroke([[0, 0]])
   const second = stroke([[5, 5]])
-  history = commitPen(history, [first])
+  history = commitPen(history, scene([first]))
   history = undoPen(history)
-  history = commitPen(history, [second])
-  assert.deepEqual(penStrokes(history), [second])
+  history = commitPen(history, scene([second]))
+  assert.deepEqual(penScene(history).strokes, [second])
   assert.equal(canRedoPen(history), false)
 })
 
 test('the history keeps a bounded number of states', () => {
   let history = createPenHistory()
   for (let index = 0; index < PEN_HISTORY_LIMIT + 10; index++) {
-    history = commitPen(history, Array.from({ length: index + 1 }, () => stroke([[0, 0]])))
+    history = commitPen(
+      history,
+      scene(Array.from({ length: index + 1 }, () => stroke([[0, 0]]))),
+    )
   }
   assert.equal(history.states.length, PEN_HISTORY_LIMIT)
   assert.equal(canRedoPen(history), false)
-  assert.equal(penStrokes(history).length, PEN_HISTORY_LIMIT + 10)
+  assert.equal(penScene(history).strokes.length, PEN_HISTORY_LIMIT + 10)
 })
 
 test('the eraser removes whole strokes that it touches', () => {
@@ -122,6 +154,28 @@ test('the eraser removes whole strokes that it touches', () => {
 
   const cleared = eraseAt([line, dot], { x: 50, y: 50 }, PEN_ERASER_RADIUS)
   assert.deepEqual(cleared, [line])
+})
+
+test('a stored scene keeps only the parts that still make sense', () => {
+  assert.equal(sanitizePenScene(null), null)
+  assert.deepEqual(sanitizePenScene({}), scene())
+
+  const cleaned = sanitizePenScene({
+    strokes: [
+      { points: [{ x: 1, y: 2 }], color: '#000000', width: 3 },
+      { points: [{ x: 'bad', y: 2 }], color: '#000000', width: 3 },
+      { points: [{ x: 1, y: 2 }], color: 7, width: 3 },
+    ],
+    texts: [
+      { id: 'ok', x: 1, y: 2, text: 'fine', color: '#000000', size: 16 },
+      { id: '', x: 1, y: 2, text: 'no id', color: '#000000', size: 16 },
+      { id: 'bad', x: 1, y: 2, text: 'no size', color: '#000000' },
+    ],
+  })
+
+  assert.equal(cleaned?.strokes.length, 1)
+  assert.equal(cleaned?.texts.length, 1)
+  assert.equal(cleaned?.texts[0]?.id, 'ok')
 })
 
 test('segment distance clamps to the ends', () => {

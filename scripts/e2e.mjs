@@ -93,8 +93,19 @@ async function main() {
     await wait(1000)
   }
 
-  if (!finished) {
+  const stop = () => {
     child.kill('SIGTERM')
+    setTimeout(() => {
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // already gone
+      }
+    }, 2000).unref()
+  }
+
+  if (!finished) {
+    stop()
     throw new Error(`self-test report did not finish; see ${log}`)
   }
 
@@ -110,7 +121,7 @@ async function main() {
     }
   }
 
-  child.kill('SIGTERM')
+  stop()
   fs.closeSync(out)
   fs.rmSync(vault, { recursive: true, force: true })
   fs.rmSync(second, { recursive: true, force: true })

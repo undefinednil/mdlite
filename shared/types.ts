@@ -93,6 +93,8 @@ export interface AppSettings {
   sidebarWidth: number
   showModeToggle: boolean
   showPenButton: boolean
+  tabsEnabled: boolean
+  tabLimit: boolean
   shortcuts: Record<string, string>
 }
 

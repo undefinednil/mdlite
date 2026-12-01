@@ -63,11 +63,11 @@ for (const [key, value] of Object.entries(globals)) {
 
 type EditorViewType = import('@codemirror/view').EditorView
 
-const { EditorState } = await import('@codemirror/state')
+const { EditorState, EditorSelection } = await import('@codemirror/state')
 const { EditorView, keymap } = await import('@codemirror/view')
 const { defaultKeymap } = await import('@codemirror/commands')
 const { indentUnit } = await import('@codemirror/language')
-const { getCM } = await import('@replit/codemirror-vim')
+const { getCM, Vim } = await import('@replit/codemirror-vim')
 const { editorKeyExtensions } = await import('./editorKeys')
 const { collapseSearchSelection } = await import('./searchSelection')
 
@@ -109,6 +109,13 @@ function press(view: EditorViewType, init: KeyboardEventInit): KeyboardEvent {
   return event
 }
 
+// jsdom has no layout, so pin the line a half-page move lands on and leave the
+// scroll effect out of the assertion.
+function stubHalfPageTarget(view: EditorViewType, line: number) {
+  view.moveVertically = () => EditorSelection.cursor(view.state.doc.line(line).from)
+  view.coordsAtPos = () => null
+}
+
 test('the app half-page binding owns Ctrl+D with vim on', () => {
   const view = createView({ vim: true })
   const event = press(view, { key: 'd', ctrlKey: true })
@@ -131,6 +138,54 @@ test('Ctrl+D moves the cursor down half a page with vim on', () => {
   press(view, { key: 'd', ctrlKey: true })
   const after = view.state.doc.lineAt(view.state.selection.main.head).number
   assert.ok(after > before, `cursor stayed on line ${before}`)
+  view.destroy()
+})
+
+const longDoc = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n')
+
+test('Ctrl+D extends the visual selection and keeps visual mode', () => {
+  const view = createView({ vim: true, doc: longDoc })
+  stubHalfPageTarget(view, 21)
+  press(view, { key: 'v' })
+  press(view, { key: 'l' })
+  const before = view.state.selection.main
+  press(view, { key: 'd', ctrlKey: true })
+  const after = view.state.selection.main
+  assert.equal(getCM(view)?.state.vim?.visualMode, true)
+  assert.equal(after.anchor, before.anchor)
+  assert.ok(after.head > before.head, 'the selection did not grow')
+  assert.equal(view.state.doc.toString(), longDoc)
+  view.destroy()
+})
+
+test('Ctrl+D keeps a linewise visual selection linewise', () => {
+  const view = createView({ vim: true, doc: longDoc })
+  stubHalfPageTarget(view, 21)
+  press(view, { key: 'V' })
+  press(view, { key: 'd', ctrlKey: true })
+  assert.equal(getCM(view)?.state.vim?.visualMode, true)
+  assert.equal(getCM(view)?.state.vim?.visualLine, true)
+  assert.equal(view.state.selection.main.from, view.state.doc.line(1).from)
+  assert.equal(view.state.selection.main.to, view.state.doc.line(21).to)
+  view.destroy()
+})
+
+test('Ctrl+U extends the visual selection upward and keeps visual mode', () => {
+  const view = createView({ vim: true, doc: longDoc })
+  const doc = view.state.doc
+  // Put the cursor on the last line, then open visual mode there, so the test
+  // does not depend on the G and k motions, which need layout.
+  view.dispatch({ selection: EditorSelection.cursor(doc.line(39).from) })
+  press(view, { key: 'v' })
+  stubHalfPageTarget(view, 21)
+  const before = view.state.selection.main
+  press(view, { key: 'u', ctrlKey: true })
+  const after = view.state.selection.main
+  assert.equal(getCM(view)?.state.vim?.visualMode, true)
+  // The anchor stays on the last line; the engine moves it one character to
+  // make a reversed visual selection inclusive, which is its normal shape.
+  assert.equal(doc.lineAt(after.anchor).number, 39)
+  assert.ok(after.head < before.head, 'the selection did not grow')
   view.destroy()
 })
 

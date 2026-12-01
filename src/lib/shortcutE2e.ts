@@ -103,8 +103,9 @@ async function openFile(name: string): Promise<void> {
   row.click()
   for (let index = 0; index < 60; index += 1) {
     const crumb = document.querySelector('.crumb')?.textContent ?? ''
-    if (crumb.includes(name)) {
-      // The breadcrumb changes before the document read settles.
+    const tab = document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
+    if (`${crumb} ${tab}`.includes(name)) {
+      // The header changes before the document read settles.
       await wait(150)
       return
     }
@@ -122,6 +123,50 @@ async function ensureEditMode(): Promise<HTMLElement> {
     await waitFor('.cm-editor')
   }
   return editorContent()
+}
+
+async function ensureViewMode(): Promise<void> {
+  if (document.querySelector('.cm-editor')) {
+    press(document.querySelector('.cm-editor') ?? document.body, 'v', {
+      ctrlKey: true,
+      shiftKey: true,
+    })
+    for (let index = 0; index < 40 && document.querySelector('.cm-editor'); index += 1) {
+      await wait(50)
+    }
+  }
+  for (let index = 0; index < 60; index += 1) {
+    if (document.querySelector('.markdown')) return
+    await wait(50)
+  }
+  throw new Error(`view mode did not render: ${bodyDiagnostics()}`)
+}
+
+function bodyDiagnostics(): string {
+  const active = document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
+  const body = document.querySelector<HTMLElement>('.main-body')?.className ?? ''
+  return JSON.stringify({
+    tab: active,
+    body,
+    editor: Boolean(document.querySelector('.cm-editor')),
+    markdown: Boolean(document.querySelector('.markdown')),
+    folder: Boolean(document.querySelector('.folder-view')),
+    notFound: Boolean(document.querySelector('.not-found')),
+    settings: Boolean(document.querySelector('.settings')),
+    trash: Boolean(document.querySelector('.trash-view')),
+  })
+}
+
+async function waitForFileBody(): Promise<void> {
+  for (let index = 0; index < 100; index += 1) {
+    if (document.querySelector('.markdown, .cm-editor')) return
+    await wait(50)
+  }
+  throw new Error(`file body did not render: ${bodyDiagnostics()}`)
+}
+
+function dirtyMark(): Element | null {
+  return document.querySelector('.dirty-dot, .main-tab-dirty')
 }
 
 async function openPrompt(): Promise<{ dialog: HTMLElement; input: HTMLInputElement }> {
@@ -168,7 +213,10 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     }
     await openFile('second.md')
     const crumb = document.querySelector('.crumb')?.textContent ?? ''
-    if (!crumb.includes('second.md')) throw new Error('the second root file did not open')
+    const tab = document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
+    if (!`${crumb} ${tab}`.includes('second.md')) {
+      throw new Error('the second root file did not open')
+    }
     return 'two roots are listed and the second root opens files'
   })
 
@@ -392,10 +440,12 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     await openFile('note.md')
     const content = await ensureEditMode()
     press(content, 'Escape')
+    press(content, 'g')
+    press(content, 'g')
     await wait(50)
     press(content, 'x')
     await wait(100)
-    if (!document.querySelector('.dirty-dot')) throw new Error('edit did not mark the file dirty')
+    if (!dirtyMark()) throw new Error('edit did not mark the file dirty')
     press(content, ':')
     const input = await waitFor<HTMLInputElement>('.cm-vim-panel input')
     input.value = 'w'
@@ -403,7 +453,7 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     Object.defineProperty(enter, 'keyCode', { value: 13 })
     input.dispatchEvent(enter)
     await wait(300)
-    if (document.querySelector('.dirty-dot')) throw new Error(':w did not save the file')
+    if (dirtyMark()) throw new Error(':w did not save the file')
     if (document.querySelector('.dialog')) throw new Error(':w opened a dialog')
     return ':w saved the open file'
   })
@@ -573,6 +623,7 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
 
   await record('pen.followScroll', async () => {
     await openFile('long.md')
+    await ensureViewMode()
     const body = document.querySelector<HTMLElement>('.main-body')
     if (!body) throw new Error('main body is missing')
     body.focus()
@@ -592,8 +643,155 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     await waitGone('.pen-layer.active')
     await openFile('note.md')
     const changed = document.querySelector<HTMLCanvasElement>('.pen-canvas')
-    if (changed === canvas) throw new Error('pen history survived a file change')
-    return 'pen persisted across toggles, closed with Escape and reset on file change'
+    if (changed === canvas) throw new Error('pen canvas did not remount for the new file')
+    return 'pen persisted across toggles, closed with Escape and reloaded per file'
+  })
+
+  await record('pen.storage', async () => {
+    await openFile('code.txt')
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('main body is missing')
+    body.focus()
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitFor('.pen-layer.active')
+    const canvas = await waitFor<HTMLCanvasElement>('.pen-canvas')
+    canvas.setPointerCapture = () => {}
+    canvas.hasPointerCapture = () => false
+    canvas.releasePointerCapture = () => {}
+    const rect = canvas.getBoundingClientRect()
+    const x = rect.left + 120
+    const y = rect.top + 120
+    const pointer = (type: string, px: number, py: number) => {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: px,
+          clientY: py,
+        }),
+      )
+    }
+    pointer('pointerdown', x, y)
+    pointer('pointermove', x + 70, y + 30)
+    pointer('pointerup', x + 70, y + 30)
+    await wait(500)
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitGone('.pen-layer.active')
+
+    const raw = localStorage.getItem('mdlite:v1:overlay:root-a:code.txt')
+    if (!raw) throw new Error('the drawing was not stored')
+    const value = JSON.parse(raw)?.value
+    if (!value?.strokes?.length) throw new Error('the stored drawing has no strokes')
+
+    await openFile('note.md')
+    await openFile('code.txt')
+    body.focus()
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitFor('.pen-layer.active')
+    const reopened = await waitFor<HTMLCanvasElement>('.pen-canvas')
+    await wait(200)
+    const ctx = reopened.getContext('2d')
+    let ink = false
+    if (ctx) {
+      const data = ctx.getImageData(0, 0, reopened.width, reopened.height).data
+      for (let index = 3; index < data.length; index += 32) {
+        if (data[index]! > 0) {
+          ink = true
+          break
+        }
+      }
+    }
+    if (!ink) throw new Error('the stored drawing was not restored')
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitGone('.pen-layer.active')
+    return 'the pen stores a drawing and restores it after a file switch'
+  })
+
+  await record('pen.text', async () => {
+    await openFile('code.txt')
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('main body is missing')
+    body.focus()
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitFor('.pen-layer.active')
+    const textButton = document.querySelector<HTMLButtonElement>('.pen-toolbar [aria-label="Text"]')
+    if (!textButton) throw new Error('the text tool is missing')
+    textButton.click()
+    const canvas = await waitFor<HTMLCanvasElement>('.pen-canvas')
+    canvas.setPointerCapture = () => {}
+    canvas.hasPointerCapture = () => false
+    canvas.releasePointerCapture = () => {}
+    const rect = canvas.getBoundingClientRect()
+    const point = (type: string, x: number, y: number, pointerId: number) => {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      )
+    }
+    const x = rect.left + 180
+    const y = rect.top + 180
+    point('pointerdown', x, y, 1)
+    point('pointerup', x, y, 1)
+    const field = await waitFor<HTMLTextAreaElement>('.pen-text-editor')
+    const background = getComputedStyle(field).backgroundColor
+    if (background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent') {
+      throw new Error(`text editor has a background: ${background}`)
+    }
+    const setValue = (value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    setValue('a much longer label that should widen the box')
+    await wait(100)
+    if (parseFloat(field.style.width) < 150) {
+      throw new Error(`text editor did not grow horizontally: ${field.style.width}`)
+    }
+    setValue('line one\nline two\nline three')
+    await wait(100)
+    if (parseFloat(field.style.height) < 40) {
+      throw new Error(`text editor did not grow vertically: ${field.style.height}`)
+    }
+    setValue('hello label')
+    await wait(80)
+    const layerRect = document.querySelector('.pen-layer')?.getBoundingClientRect()
+    const fieldRect = field.getBoundingClientRect()
+    const fontSize = parseFloat(getComputedStyle(field).fontSize)
+    const probe = document.createElement('span')
+    probe.textContent = 'Mg'
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-family:Inter, system-ui, sans-serif;font-size:${fontSize}px;line-height:normal`
+    document.body.appendChild(probe)
+    const contentHeight = probe.getBoundingClientRect().height
+    probe.remove()
+    const leading = (fontSize * 1.3 - contentHeight) / 2
+    const glyphTop = fieldRect.top + leading
+    const anchorTop = (layerRect?.top ?? 0) + parseFloat(field.style.top)
+    if (Math.abs(glyphTop - anchorTop) > 0.25) {
+      throw new Error(`the editor text is ${(glyphTop - anchorTop).toFixed(2)}px below the label anchor`)
+    }
+    point('pointerdown', rect.left + 30, rect.top + 30, 2)
+    await wait(600)
+    if (document.querySelector('.pen-text-editor')) throw new Error('the text editor stayed open')
+    const raw = localStorage.getItem('mdlite:v1:overlay:root-a:code.txt')
+    const value = raw ? JSON.parse(raw)?.value : null
+    if (!value?.texts?.some((text: { text?: string }) => text.text === 'hello label')) {
+      throw new Error('clicking outside did not save the label')
+    }
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitGone('.pen-layer.active')
+    return 'text grows, has no background and commits on an outside click'
   })
 
   await record('editor.halfPageDown', async () => {
@@ -784,7 +982,9 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     const response = await fetch(rootApi.rawUrl(relPath('note.md')))
     if (!response.ok) throw new Error(`asset read failed: ${response.status}`)
     const text = await response.text()
-    if (!text.includes('e2e note')) throw new Error('asset read returned the wrong file')
+    if (!text.includes('e2e note')) {
+      throw new Error(`asset read returned the wrong file: ${JSON.stringify(text.slice(0, 120))}`)
+    }
     return 'asset protocol read a dropped-file path'
   })
 
@@ -949,7 +1149,7 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
 
   await record('zoom.center', async () => {
     await openFile('long.md')
-    await waitFor('.markdown')
+    await ensureViewMode()
     const area = document.querySelector<HTMLElement>('.main-body')
     if (!area) throw new Error('main area is missing')
     area.scrollTop = Math.max(0, area.scrollHeight / 2)
@@ -1051,12 +1251,68 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
 
   await record('app.closeFile', async () => {
     await openFile('long.md')
-    await waitFor('.markdown, .cm-editor')
+    await waitForFileBody()
     const target =
       document.querySelector('.markdown') ?? document.querySelector('.cm-editor') ?? document.body
+    const activeName = () =>
+      document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
     press(target, 'w', { ctrlKey: true })
-    await waitFor('.folder-view')
-    return 'closed the file and showed its folder'
+    for (let index = 0; index < 60; index += 1) {
+      if (activeName() !== 'long.md') break
+      await wait(50)
+    }
+    if (activeName() === 'long.md') throw new Error('Ctrl+W did not close the tab')
+    return 'closed the active tab'
+  })
+
+  await record('tabs.switch', async () => {
+    await openFile('note.md')
+    await waitFor('.main-tab.active')
+    await openFile('long.md')
+    const noteTab = [...document.querySelectorAll<HTMLButtonElement>('.main-tab-label')].find(
+      (button) => button.textContent?.includes('note.md'),
+    )
+    if (!noteTab) throw new Error('the first file is not in the tab bar')
+    noteTab.click()
+    await wait(200)
+    const active = document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
+    if (!active.includes('note.md')) throw new Error('the tab did not become active')
+    if (document.querySelector('.overlay .dialog')) {
+      throw new Error('switching tabs asked to save')
+    }
+    const widths = [...document.querySelectorAll<HTMLElement>('.main-tab')].map((tab) =>
+      tab.getBoundingClientRect().width,
+    )
+    if (widths.length < 2 || Math.max(...widths) - Math.min(...widths) > 1) {
+      throw new Error(`tabs are not the same width: ${widths.map((width) => width.toFixed(1)).join(', ')}`)
+    }
+    const strip = document.querySelector<HTMLElement>('.main-tabs')
+    if (strip && strip.scrollWidth > strip.clientWidth + 1) {
+      throw new Error(`the tab bar scrolls: ${strip.scrollWidth} > ${strip.clientWidth}`)
+    }
+    if (document.querySelector('.main-head .kind-badge')) {
+      throw new Error('the header still shows the file type')
+    }
+    const stripWidth = strip?.clientWidth ?? 0
+    const actions = document.querySelector<HTMLElement>('.main-head-actions.fixed')
+    if (!actions) throw new Error('the header actions area is not fixed')
+    const actionsWidth = actions.getBoundingClientRect().width
+    await openFile('image.png')
+    await wait(200)
+    const afterStrip = document.querySelector<HTMLElement>('.main-tabs')
+    if (!afterStrip || Math.abs(afterStrip.clientWidth - stripWidth) > 1) {
+      throw new Error(`the tab bar changed width with the file: ${stripWidth} -> ${afterStrip?.clientWidth}`)
+    }
+    const afterActions = document.querySelector<HTMLElement>('.main-head-actions.fixed')
+    if (!afterActions || Math.abs(afterActions.getBoundingClientRect().width - actionsWidth) > 1) {
+      throw new Error('the header actions area changed width with the file')
+    }
+    const backTab = [...document.querySelectorAll<HTMLButtonElement>('.main-tab-label')].find((button) =>
+      button.textContent?.includes('note.md'),
+    )
+    backTab?.click()
+    await wait(200)
+    return 'tabs switch without a save prompt, share one width, never scroll and keep their place across file types'
   })
 
   await record('settings.close', async () => {
@@ -1132,6 +1388,7 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     await waitGone('.settings')
 
     await openFile('long.md')
+    await ensureViewMode()
     if (document.querySelector('.floating-pen') || document.querySelector('.floating-toggle')) {
       throw new Error('floating buttons are still visible')
     }

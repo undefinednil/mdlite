@@ -2,8 +2,10 @@ export const PEN_STROKE_WIDTH = 3
 export const PEN_ERASER_RADIUS = 8
 export const PEN_DEFAULT_COLOR = '#e11d48'
 export const PEN_HISTORY_LIMIT = 100
+export const PEN_TEXT_SIZE = 16
+export const PEN_TEXT_LINE_HEIGHT = 1.3
 
-export type PenTool = 'pen' | 'eraser'
+export type PenTool = 'pen' | 'eraser' | 'text'
 
 export interface PenPoint {
   x: number
@@ -14,6 +16,24 @@ export interface PenStroke {
   points: PenPoint[]
   color: string
   width: number
+}
+
+export interface PenText {
+  id: string
+  x: number
+  y: number
+  text: string
+  color: string
+  size: number
+}
+
+export interface PenScene {
+  strokes: PenStroke[]
+  texts: PenText[]
+}
+
+export function emptyPenScene(): PenScene {
+  return { strokes: [], texts: [] }
 }
 
 export interface PenAvailability {
@@ -52,21 +72,21 @@ export function penContentPoint(
 }
 
 export interface PenHistory {
-  states: PenStroke[][]
+  states: PenScene[]
   index: number
 }
 
-export function createPenHistory(): PenHistory {
-  return { states: [[]], index: 0 }
+export function createPenHistory(initial: PenScene = emptyPenScene()): PenHistory {
+  return { states: [initial], index: 0 }
 }
 
-export function penStrokes(history: PenHistory): PenStroke[] {
-  return history.states[history.index] ?? []
+export function penScene(history: PenHistory): PenScene {
+  return history.states[history.index] ?? emptyPenScene()
 }
 
-export function commitPen(history: PenHistory, strokes: PenStroke[]): PenHistory {
+export function commitPen(history: PenHistory, scene: PenScene): PenHistory {
   const states = history.states.slice(0, history.index + 1)
-  states.push(strokes)
+  states.push(scene)
   const drop = Math.max(0, states.length - PEN_HISTORY_LIMIT)
   if (drop) states.splice(0, drop)
   return { states, index: states.length - 1 }
@@ -118,4 +138,59 @@ export function strokeHit(stroke: PenStroke, point: PenPoint, radius: number): b
 /** Removes every stroke the point touches. Whole strokes disappear, not pixels. */
 export function eraseAt(strokes: PenStroke[], point: PenPoint, radius: number): PenStroke[] {
   return strokes.filter((stroke) => !strokeHit(stroke, point, radius))
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function cleanStrokes(value: unknown): PenStroke[] {
+  if (!Array.isArray(value)) return []
+  const strokes: PenStroke[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const stroke = entry as Partial<PenStroke>
+    if (!Array.isArray(stroke.points) || stroke.points.length === 0) continue
+    if (typeof stroke.color !== 'string') continue
+    if (!finite(stroke.width) || stroke.width <= 0) continue
+    const points: PenPoint[] = []
+    for (const point of stroke.points as unknown[]) {
+      if (!point || typeof point !== 'object') continue
+      const { x, y } = point as Partial<PenPoint>
+      if (finite(x) && finite(y)) points.push({ x, y })
+    }
+    if (points.length === 0) continue
+    strokes.push({ points, color: stroke.color, width: stroke.width })
+  }
+  return strokes
+}
+
+function cleanTexts(value: unknown): PenText[] {
+  if (!Array.isArray(value)) return []
+  const texts: PenText[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const text = entry as Partial<PenText>
+    if (typeof text.id !== 'string' || !text.id) continue
+    if (!finite(text.x) || !finite(text.y)) continue
+    if (typeof text.text !== 'string') continue
+    if (typeof text.color !== 'string') continue
+    if (!finite(text.size) || text.size <= 0) continue
+    texts.push({
+      id: text.id,
+      x: text.x,
+      y: text.y,
+      text: text.text,
+      color: text.color,
+      size: text.size,
+    })
+  }
+  return texts
+}
+
+/** Keep the parts of a stored scene that still make sense. */
+export function sanitizePenScene(value: unknown): PenScene | null {
+  if (!value || typeof value !== 'object') return null
+  const scene = value as Partial<PenScene>
+  return { strokes: cleanStrokes(scene.strokes), texts: cleanTexts(scene.texts) }
 }
