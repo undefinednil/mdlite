@@ -41,12 +41,13 @@ src-tauri/            Rust backend
   src/watch.rs        recursive watcher, debounced, emits fs-change
   src/settings.rs     editor settings and shortcut overrides
   src/state.rs        root list, active roots and settings persisted to the config file
-  src/lib.rs          22 Tauri commands
+  src/bundle.rs       .mdlite export and import (zip)
+  src/lib.rs          27 Tauri commands
 src/                  React app
   api.ts              the only seam: invoke() calls into Rust
   components/         FileTree, FolderView, MarkdownView, MediaView,
                       ExcalidrawView, Editor, Palette, SettingsView, TrashView,
-                      DialogHost, ContextMenu
+                      DialogHost, BundleExportDialog, ContextMenu, PdfView
   lib/                markdown pipeline, path helpers, shortcuts, keyboard,
                       editor keys, settings, Vim settings
 ```
@@ -55,7 +56,7 @@ Images and video are served through the Tauri asset protocol, because a webview 
 
 ## Behaviour
 
-One or more root folders can be active at a time. The sidebar shows a root row for each active root, and every root supports the same file operations. With one root the root row is hidden, so its contents look like a normal single-folder tree. Markdown opens in a reading view or in CodeMirror with Vim keybindings, and search covers file names and file contents across the active roots that have search turned on. With tabs on, files stay open in the top bar and keep their draft and edit or view state when you switch; the save prompt appears when a tab or the app closes. The root list can be empty; Settings can add folders and toggle which ones appear in the tree. Files can be created, renamed, moved, copied, trashed and restored. Drag a tree row onto a folder to move it, or onto the empty space below a root to move it to that root. The sidebar history button opens the recent-files list. Images, SVG and Excalidraw drawings open in place; videos embedded in Markdown play in the reading view. Dropped text files open as temporary files and are not copied into the folder. A pen button next to the edit toggle turns the main area into a drawing surface for presentations, with freehand strokes and text labels; the overlay is anchored to the note, follows its scroll and the app's zoom, and is kept per file across switches. See [Features](docs/features.md) for each area and its limits.
+One or more root folders can be active at a time. The sidebar shows a root row for each active root, and every root supports the same file operations. With one root the root row is hidden, so its contents look like a normal single-folder tree. Markdown opens in a reading view or in CodeMirror with Vim keybindings, and search covers file names and file contents across the active roots that have search turned on. With tabs on, files stay open in the top bar and keep their draft and edit or view state when you switch; the save prompt appears when a tab or the app closes. The root list can be empty; Settings can add folders and toggle which ones appear in the tree. Files can be created, renamed, moved, copied, trashed and restored. Drag a tree row onto a folder to move it, or onto the empty space below a root to move it to that root. The sidebar history button opens the recent-files list. Images, SVG and Excalidraw drawings open in place; videos embedded in Markdown play in the reading view. Dropped text files open as temporary files and are not copied into the folder. A pen button next to the edit toggle turns the main area into a drawing surface for presentations, with freehand strokes and text labels; a Select tool picks strokes and labels by click or box and drags the selection. The overlay is anchored to the note, follows its scroll and the app's zoom, and is kept per file across switches. PDFs open full-width in a page viewer with a thumbnail rail, selectable text and their own zoom. Right-click a file or folder to export it as a `.mdlite` bundle — a zip with the chosen files, their dot files, the pen drawings and the table widths — or to import one; a `.mdlite` file can also be dropped on the tree. `Ctrl+F` searches the reading view, the HTML preview and PDFs. See [Features](docs/features.md) for each area and its limits.
 
 ## Settings
 
@@ -74,7 +75,7 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `j` `k` `h` `l` `g` `G` | Tree navigation: down, up, collapse, expand, top, bottom |
 | `Space` | Tree: expand or collapse the highlighted folder |
 | `⌃←` | Tree: collapse every folder, including while a filter is active |
-| `a` `r` `d` | Tree: new file (end with `/` for a folder), rename, move to trash (all selected rows when several are selected) |
+| `a` `r` `d` `Del` | Tree: new file (end with `/` for a folder), rename, move to trash (all selected rows when several are selected) |
 | `m` | Tree: move the row, or every marked row, to a folder picked from a list |
 | `Shift`-click / `⌘`-click | Tree: select a range / toggle one row |
 | `⌘A` / `⌃A` / `Esc` | Tree: select all visible rows / clear the selection |
@@ -88,15 +89,15 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `⌃⇧V` | Toggle edit / view (also `⌃⇧E`) |
 | `⌃⇧W` | Open or close the presentation pen in the reading view |
 | `⌃S` | Save |
-| `⌃F` | Find in the open note: the find bar in the reading view, the search panel in the editor |
+| `⌃F` | Find in the open file: the find bar in the reading view, HTML preview or PDF, and the search panel in the editor |
 | `⌃W` | Close the open file and show its folder, or close Settings or Trash |
-| `⌃` + scroll | Zoom the main area in or out |
-| `⌃+` / `⌃-` / `⌃0` | Zoom the main area in, out, or back to 100% |
+| `⌃` + scroll | Zoom the main area (or the open PDF) in or out |
+| `⌃+` / `⌃-` / `⌃0` | Zoom the main area (or the open PDF) in, out, or back to 100% |
 | Middle-drag | Pan the main area; useful when zoomed in |
 | `Enter` | Open the highlighted row, confirm a dialog, or activate the focused button |
 | `Esc` | Cancel a dialog, close the finder, or close Settings |
 
-`⌘` means Command on macOS and Ctrl on Windows or Linux. `⌃` means Control on every platform. The default app shortcuts use Control; tree navigation also accepts Command on macOS. Change any binding in Settings → Shortcuts.
+`⌘` means Command on macOS and Ctrl on Windows or Linux. `⌃` means Control on every platform. The default app shortcuts use Control; tree navigation also accepts Command on macOS. Every command takes a primary and a secondary key. Change any binding in Settings → Shortcuts.
 
 Some keys stay fixed: `Enter`, `Esc`, the arrow keys, `Space` (and their Shift variants), `Ctrl`/`Cmd` with `N`, `P`, `A` or `←`, `Ctrl`/`Cmd` with `Q`, `Cmd` with `W`, and the main-area zoom keys (`Ctrl`/`Cmd` with `+`, `-`, `0` or the scroll wheel). `Cmd`+`Tab` stays with the system; `Ctrl`+`Tab` is the default recent-file shortcut and can be changed in Settings. `⌃D`/`⌃U` are half-page scroll commands outside inputs, `⌥↓`/`⌥↑` move a full page, and `⌥⇧↓`/`⌥⇧↑` move the cursor to the visible edge without scrolling. They work with Vim on or off. The app also keeps `⌃S`, `⌃W`, `⌃E`, `⌃H`, `⌃L` and `⌃F` as defaults.
 

@@ -7,6 +7,9 @@ import {
   SHORTCUT_COMMANDS,
   SHORTCUT_SCOPES,
   bindingFromEvent,
+  bindingSlots,
+  canonicalKeys,
+  composeBinding,
   conflictsById,
   effectiveBinding,
   findConflict,
@@ -126,10 +129,11 @@ export function SettingsView({
   const [draft, setDraft] = useState<AppSettings>(settings)
   const [widthInput, setWidthInput] = useState(String(settings.mainWidth ?? 100))
   const [sidebarWidthInput, setSidebarWidthInput] = useState(String(settings.sidebarWidth ?? 296))
+  const [diagramHeightInput, setDiagramHeightInput] = useState(String(settings.diagramMaxHeight ?? 80))
   const [tabInput, setTabInput] = useState(String(settings.tabSize ?? 2))
   const [indentInput, setIndentInput] = useState(String(settings.indentWidth ?? 2))
   const [scrollOffInput, setScrollOffInput] = useState(String(settings.scrollOff ?? 10))
-  const [recording, setRecording] = useState<string | null>(null)
+  const [recording, setRecording] = useState<{ id: string; slot: number } | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [version, setVersion] = useState('')
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -155,6 +159,10 @@ export function SettingsView({
   useEffect(() => {
     setSidebarWidthInput(String(draft.sidebarWidth ?? 296))
   }, [draft.sidebarWidth])
+
+  useEffect(() => {
+    setDiagramHeightInput(String(draft.diagramMaxHeight ?? 80))
+  }, [draft.diagramMaxHeight])
 
   useEffect(() => {
     setTabInput(String(draft.tabSize ?? 2))
@@ -249,10 +257,14 @@ export function SettingsView({
         setRecordError(null)
         return
       }
-      if (event.key === 'Backspace' || event.key === 'Delete') {
+      if (event.key === 'Backspace') {
         update((current) => {
-          const shortcuts = { ...current.shortcuts, [recording]: '' }
-          return { ...current, shortcuts }
+          const slots = bindingSlots(effectiveBinding(current.shortcuts, recording.id))
+          slots[recording.slot] = ''
+          return {
+            ...current,
+            shortcuts: { ...current.shortcuts, [recording.id]: composeBinding(slots) },
+          }
         })
         setRecording(null)
         setRecordError(null)
@@ -264,15 +276,25 @@ export function SettingsView({
         setRecordError(`${formatBinding(binding)} is reserved by the app or the window. Pick another key.`)
         return
       }
-      const conflict = findConflict(draftRef.current.shortcuts, recording, binding)
+      const slots = bindingSlots(effectiveBinding(draftRef.current.shortcuts, recording.id))
+      const other = slots[recording.slot === 0 ? 1 : 0]
+      if (other && canonicalKeys(other).some((key) => canonicalKeys(binding).includes(key))) {
+        setRecordError(`${formatBinding(binding)} is already the other key for this command.`)
+        return
+      }
+      const conflict = findConflict(draftRef.current.shortcuts, recording.id, binding)
       if (conflict) {
         setRecordError(`${conflict.label} already uses ${formatBinding(binding)}`)
         return
       }
-      update((current) => ({
-        ...current,
-        shortcuts: { ...current.shortcuts, [recording]: binding },
-      }))
+      update((current) => {
+        const next = bindingSlots(effectiveBinding(current.shortcuts, recording.id))
+        next[recording.slot] = binding
+        return {
+          ...current,
+          shortcuts: { ...current.shortcuts, [recording.id]: composeBinding(next) },
+        }
+      })
       setRecording(null)
       setRecordError(null)
     }
@@ -614,6 +636,75 @@ export function SettingsView({
                     <span>px</span>
                   </label>
                 </div>
+
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">Diagram max height</div>
+                    <p className="setting-help">
+                      Tallest a Mermaid diagram may grow, as a percentage of the window height
+                      (20–100). A diagram taller than this, or one zoomed past it, scrolls inside
+                      its own box.
+                    </p>
+                  </div>
+                  <label className="setting-number">
+                    <input
+                      type="number"
+                      min={20}
+                      max={100}
+                      step={1}
+                      aria-label="Diagram max height"
+                      value={diagramHeightInput}
+                      onChange={(event) => {
+                        const next = event.target.value
+                        setDiagramHeightInput(next)
+                        if (next.trim() === '') return
+                        const value = Number(next)
+                        if (Number.isFinite(value) && value >= 20 && value <= 100) {
+                          update((current) => ({ ...current, diagramMaxHeight: Math.round(value) }))
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed =
+                          diagramHeightInput.trim() === '' ? Number.NaN : Number(diagramHeightInput)
+                        const value = Number.isFinite(parsed)
+                          ? Math.min(100, Math.max(20, Math.round(parsed)))
+                          : (draftRef.current.diagramMaxHeight ?? 80)
+                        setDiagramHeightInput(String(value))
+                        update((current) => ({ ...current, diagramMaxHeight: value }))
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') event.currentTarget.blur()
+                      }}
+                    />
+                    <span>%</span>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">Files</h2>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">Hide .DS_Store</div>
+                    <p className="setting-help">
+                      Leave out files named .DS_Store, which macOS creates in folders, in the tree,
+                      search and bundle exports. Other dot files stay visible.
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label="Hide .DS_Store"
+                      checked={draft.hideDsStore}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, hideDsStore: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
               </div>
             </section>
 
@@ -656,6 +747,27 @@ export function SettingsView({
                       checked={draft.showPenButton}
                       onChange={(event) =>
                         update((current) => ({ ...current, showPenButton: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">PDF thumbnails</div>
+                    <p className="setting-help">
+                      Show the page thumbnail sidebar when a PDF opens. PDFs fill the main area either
+                      way and keep their own zoom.
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label="PDF thumbnails"
+                      checked={draft.pdfThumbnails}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, pdfThumbnails: event.target.checked }))
                       }
                     />
                     <span className="switch-track" />
@@ -1114,7 +1226,8 @@ export function SettingsView({
           <>
             <div className="shortcut-toolbar">
               <p className="setting-help">
-                Click a key, then press the combination. <kbd>Backspace</kbd> clears a key, <kbd>Esc</kbd> cancels.
+                Click a key, then press the combination. Each command has a primary and a secondary
+                key. <kbd>Backspace</kbd> clears a key, <kbd>Esc</kbd> cancels.
               </p>
               <button
                 type="button"
@@ -1134,8 +1247,9 @@ export function SettingsView({
                   {SHORTCUT_COMMANDS.filter((command) => command.scope === scope.key).map((command) => {
                     const customized = isCustomized(draft.shortcuts, command.id)
                     const binding = effectiveBinding(draft.shortcuts, command.id)
+                    const slots = bindingSlots(binding)
                     const conflict = conflicts.get(command.id) ?? []
-                    const recordingThis = recording === command.id
+                    const recordingThis = recording?.id === command.id
                     return (
                       <div key={command.id} className={`shortcut-row ${recordingThis ? 'recording' : ''}`}>
                         <div className="shortcut-copy">
@@ -1160,18 +1274,41 @@ export function SettingsView({
                             <span className="material-symbols-rounded">restart_alt</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className={`key-button ${recordingThis ? 'recording' : ''} ${binding ? '' : 'empty'}`}
-                          aria-label={`${command.label}: ${recordingThis ? 'press keys' : formatBinding(binding)}`}
-                          onClick={() => {
-                            setRecordError(null)
-                            setRecording(command.id)
-                          }}
-                          title="Click, then press the new shortcut"
-                        >
-                          {recordingThis ? 'Press keys…' : formatBinding(binding)}
-                        </button>
+                        <div className="shortcut-keys">
+                          {slots.map((slotBinding, slot) => {
+                            const recordingSlot = recordingThis && recording?.slot === slot
+                            const label = recordingSlot
+                              ? 'press keys'
+                              : slotBinding
+                                ? formatBinding(slotBinding)
+                                : 'add a key'
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                className={`key-button ${recordingSlot ? 'recording' : ''} ${slotBinding ? '' : 'empty'}`}
+                                aria-label={`${command.label} ${slot === 0 ? 'primary' : 'secondary'} key: ${label}`}
+                                onClick={() => {
+                                  setRecordError(null)
+                                  setRecording({ id: command.id, slot })
+                                }}
+                                title={
+                                  slot === 0
+                                    ? 'Click, then press the new shortcut'
+                                    : 'Click, then press a second shortcut'
+                                }
+                              >
+                                {recordingSlot
+                                  ? 'Press keys…'
+                                  : slotBinding
+                                    ? formatBinding(slotBinding)
+                                    : slot === 0
+                                      ? 'Unassigned'
+                                      : '+ Key'}
+                              </button>
+                            )
+                          })}
+                        </div>
                       </div>
                     )
                   })}

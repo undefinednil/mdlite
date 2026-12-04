@@ -6,6 +6,7 @@ import { loadOverlay, saveOverlay } from '../lib/overlayStore'
 import {
   PEN_DEFAULT_COLOR,
   PEN_ERASER_RADIUS,
+  PEN_SELECT_RADIUS,
   PEN_STROKE_WIDTH,
   PEN_TEXT_LINE_HEIGHT,
   PEN_TEXT_SIZE,
@@ -27,6 +28,21 @@ import {
   type PenText,
   type PenTool,
 } from '../lib/pen'
+import {
+  PEN_SELECTION_COLOR,
+  emptySelection,
+  hitScene,
+  moveSelection,
+  rectFromPoints,
+  selectionHas,
+  selectionInRect,
+  selectionIsEmpty,
+  singleSelection,
+  strokeRect,
+  textRect,
+  type PenRect,
+  type PenSelection,
+} from '../lib/penSelect'
 
 interface Props {
   rootId: string
@@ -121,6 +137,8 @@ export function PenOverlay({
   const saveTimerRef = useRef<number | null>(null)
   const wasActiveRef = useRef(false)
   const dirtyRef = useRef(false)
+  const selectionRef = useRef<PenSelection>(emptySelection())
+  const marqueeRef = useRef<PenRect | null>(null)
 
   toolRef.current = tool
   colorRef.current = color
@@ -208,6 +226,13 @@ export function PenOverlay({
   }, [active])
 
   useEffect(() => {
+    if (tool === 'select') return
+    selectionRef.current = emptySelection()
+    marqueeRef.current = null
+    redrawRef.current()
+  }, [tool])
+
+  useEffect(() => {
     redrawRef.current()
   }, [editor?.id])
 
@@ -247,6 +272,10 @@ export function PenOverlay({
     let activeStroke: PenStroke | null = null
     let erasing = false
     let eraseWorking: PenScene = emptyPenScene()
+    let selectDrag:
+      | { kind: 'move'; start: PenPoint; scene: PenScene; selection: PenSelection; moved: boolean }
+      | { kind: 'box'; start: PenPoint }
+      | null = null
 
     const context = () => canvas.getContext('2d')
 
@@ -317,6 +346,38 @@ export function PenOverlay({
       texts: scene.texts.filter((text) => !textHit(text, point, PEN_ERASER_RADIUS)),
     })
 
+    const textSize = (text: PenText): { width: number; height: number } => {
+      const bounds = textBounds(text)
+      return bounds ? { width: bounds.width, height: bounds.height } : { width: 1, height: 1 }
+    }
+
+    const drawSelection = (ctx: CanvasRenderingContext2D, scene: PenScene) => {
+      const selection = selectionRef.current
+      const marquee = marqueeRef.current
+      if (selectionIsEmpty(selection) && !marquee) return
+      ctx.save()
+      ctx.strokeStyle = PEN_SELECTION_COLOR
+      ctx.lineWidth = 1
+      ctx.setLineDash([5, 4])
+      const outline = (rect: PenRect) => {
+        ctx.strokeRect(rect.x - 3, rect.y - 3, rect.width + 6, rect.height + 6)
+      }
+      for (const index of selection.strokes) {
+        const stroke = scene.strokes[index]
+        if (stroke) outline(strokeRect(stroke))
+      }
+      for (const index of selection.texts) {
+        const text = scene.texts[index]
+        if (text) outline(textRect(text, textSize(text)))
+      }
+      if (marquee) {
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.10)'
+        ctx.fillRect(marquee.x, marquee.y, marquee.width, marquee.height)
+        ctx.strokeRect(marquee.x, marquee.y, marquee.width, marquee.height)
+      }
+      ctx.restore()
+    }
+
     const redraw = (scene: PenScene = penScene(historyRef.current!)) => {
       const ctx = context()
       if (!ctx) return
@@ -330,6 +391,7 @@ export function PenOverlay({
         for (const stroke of scene.strokes) drawStroke(stroke)
         for (const text of texts) drawText(text)
         if (activeStroke) drawStroke(activeStroke)
+        drawSelection(ctx, scene)
         return
       }
       const contentRect = content.getBoundingClientRect()
@@ -342,6 +404,7 @@ export function PenOverlay({
       for (const stroke of scene.strokes) drawStroke(stroke)
       for (const text of texts) drawText(text)
       if (activeStroke) drawStroke(activeStroke)
+      drawSelection(ctx, scene)
       ctx.restore()
     }
     redrawRef.current = redraw
@@ -350,8 +413,15 @@ export function PenOverlay({
       applyScene(scene)
     }
 
+    const resetSelection = () => {
+      selectionRef.current = emptySelection()
+      marqueeRef.current = null
+      selectDrag = null
+    }
+
     const undo = () => {
       if (activeStroke) return
+      resetSelection()
       historyRef.current = undoPen(historyRef.current!)
       setCanUndo(canUndoPen(historyRef.current))
       setCanRedo(canRedoPen(historyRef.current))
@@ -362,6 +432,7 @@ export function PenOverlay({
 
     const redo = () => {
       if (activeStroke) return
+      resetSelection()
       historyRef.current = redoPen(historyRef.current!)
       setCanUndo(canUndoPen(historyRef.current))
       setCanRedo(canRedoPen(historyRef.current))
@@ -372,6 +443,7 @@ export function PenOverlay({
 
     const clear = () => {
       if (activeStroke) return
+      resetSelection()
       commit(emptyPenScene())
     }
 
@@ -466,6 +538,30 @@ export function PenOverlay({
         openEditor(event, position(event))
         return
       }
+      if (toolRef.current === 'select') {
+        const point = position(event)
+        const scene = penScene(historyRef.current!)
+        const hit = hitScene(scene, point, PEN_SELECT_RADIUS, textSize)
+        if (hit) {
+          if (!selectionHas(selectionRef.current, hit)) {
+            selectionRef.current = singleSelection(hit.kind, hit.index)
+          }
+          selectDrag = {
+            kind: 'move',
+            start: point,
+            scene,
+            selection: selectionRef.current,
+            moved: false,
+          }
+        } else {
+          selectionRef.current = emptySelection()
+          marqueeRef.current = rectFromPoints(point, point)
+          selectDrag = { kind: 'box', start: point }
+        }
+        canvas.setPointerCapture(event.pointerId)
+        redraw()
+        return
+      }
       canvas.setPointerCapture(event.pointerId)
       const point = position(event)
       if (toolRef.current === 'eraser') {
@@ -479,6 +575,19 @@ export function PenOverlay({
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      if (selectDrag) {
+        const point = position(event)
+        if (selectDrag.kind === 'box') {
+          marqueeRef.current = rectFromPoints(selectDrag.start, point)
+          redraw()
+          return
+        }
+        const dx = point.x - selectDrag.start.x
+        const dy = point.y - selectDrag.start.y
+        if (!selectDrag.moved && Math.abs(dx) + Math.abs(dy) >= 1) selectDrag.moved = true
+        if (selectDrag.moved) redraw(moveSelection(selectDrag.scene, selectDrag.selection, dx, dy))
+        return
+      }
       if (!erasing && !activeStroke) return
       const point = position(event)
       if (erasing) {
@@ -518,6 +627,29 @@ export function PenOverlay({
 
     const onPointerUp = (event: PointerEvent) => {
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
+      if (selectDrag) {
+        const drag = selectDrag
+        selectDrag = null
+        const point = position(event)
+        if (drag.kind === 'box') {
+          const box = marqueeRef.current
+          marqueeRef.current = null
+          if (box && box.width > 2 && box.height > 2) {
+            selectionRef.current = selectionInRect(penScene(historyRef.current!), box, textSize)
+          }
+        } else if (drag.moved) {
+          commit(
+            moveSelection(
+              drag.scene,
+              drag.selection,
+              point.x - drag.start.x,
+              point.y - drag.start.y,
+            ),
+          )
+        }
+        redraw()
+        return
+      }
       if (erasing) {
         erasing = false
         const before = penScene(historyRef.current!)
@@ -550,6 +682,13 @@ export function PenOverlay({
       if (target instanceof HTMLElement && target.closest('input, textarea')) return
       if (event.key === 'Escape') {
         event.preventDefault()
+        if (!selectionIsEmpty(selectionRef.current) || marqueeRef.current) {
+          selectionRef.current = emptySelection()
+          marqueeRef.current = null
+          selectDrag = null
+          redraw()
+          return
+        }
         if (activeStroke) {
           activeStroke = null
           redraw()
@@ -601,7 +740,11 @@ export function PenOverlay({
 
   return (
     <div className={`pen-layer ${active ? 'active' : ''}`} ref={layerRef}>
-      <canvas ref={canvasRef} className="pen-canvas" aria-label="Drawing overlay" />
+      <canvas
+        ref={canvasRef}
+        className={`pen-canvas ${tool === 'select' ? 'selecting' : ''}`}
+        aria-label="Drawing overlay"
+      />
       {editor && (
         <textarea
           ref={textareaRef}
@@ -633,6 +776,16 @@ export function PenOverlay({
         />
       )}
       <div className="pen-toolbar">
+        <button
+          type="button"
+          className={`icon-btn ${tool === 'select' ? 'active' : ''}`}
+          title="Select: click an item or drag a box, then drag to move"
+          aria-label="Select"
+          aria-pressed={tool === 'select'}
+          onClick={() => setTool('select')}
+        >
+          <span className="material-symbols-rounded">highlight_alt</span>
+        </button>
         <button
           type="button"
           className={`icon-btn ${tool === 'pen' ? 'active' : ''}`}

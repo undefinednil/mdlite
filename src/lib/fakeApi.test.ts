@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiError } from '../api'
 import { createFakeApi } from './fakeApi'
-import { contentHash, relPath, rootedPath } from './paths'
+import { defaultAppSettings } from './settings'
+import { contentHash, absPath, relPath, rootedPath } from './paths'
 
 test('reads seeded files and builds a sorted tree', async () => {
   const api = createFakeApi({
@@ -249,4 +250,53 @@ test('keeps recent files that belong to a known root, once each', async () => {
     { rootId: 'root-1', path: 'b.md' },
   ])
   assert.deepEqual((await api.info()).recent, saved)
+})
+
+test('lists dot files for a bundle and imports one as a folder', async () => {
+  const api = createFakeApi({
+    files: {
+      'docs/.env': 'A=1',
+      'docs/.DS_Store': 'x',
+      'docs/a.md': 'alpha',
+      'docs/node_modules/x.js': 'x',
+    },
+  })
+
+  const files = await api.bundleFiles(relPath('docs'))
+  assert.deepEqual(
+    files.map((file) => file.rel),
+    ['.env', 'a.md'],
+  )
+
+  const data = { overlays: {} }
+  await api.exportBundle(relPath('docs'), absPath('/tmp/archive.mdlite'), [relPath('docs/a.md')], data)
+  assert.deepEqual(api.exportedBundles[0]?.entries, ['docs/a.md'])
+  assert.deepEqual(api.exportedBundles[0]?.data, data)
+
+  const imported = await api.importBundle(absPath('/tmp/archive.mdlite'), relPath(''))
+  assert.equal(imported.path, 'archive')
+  assert.equal(imported.kind, 'dir')
+  assert.equal((await api.tree()).nodes.some((node) => node.name === 'archive'), true)
+  await assert.rejects(api.importBundle(absPath('/tmp/archive.mdlite'), relPath('')), (error: unknown) => {
+    assert.ok(error instanceof ApiError)
+    assert.equal(error.kind, 'exists')
+    return true
+  })
+})
+
+test('hides .DS_Store by default and shows it when the setting is off', async () => {
+  const api = createFakeApi({ files: { '.DS_Store': 'x', 'a.md': 'a' } })
+
+  const hidden = await api.tree()
+  assert.deepEqual(
+    hidden.nodes.map((node) => node.name),
+    ['a.md'],
+  )
+
+  await api.saveSettings({ ...defaultAppSettings, hideDsStore: false })
+  const shown = await api.tree()
+  assert.deepEqual(
+    shown.nodes.map((node) => node.name),
+    ['.DS_Store', 'a.md'],
+  )
 })

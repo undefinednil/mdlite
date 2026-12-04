@@ -16,7 +16,8 @@ for (const [key, value] of Object.entries(globals)) {
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
 }
 
-const { attachMermaidZoom, enhance, renderMarkdown } = await import('./markdown')
+const { attachDiagramPan, attachMermaidZoom, canStartDiagramPan, diagramPanScroll, enhance, renderMarkdown } =
+  await import('./markdown')
 const { relPath } = await import('./paths')
 const { readStored } = await import('./localStore')
 const { removeTableWidths, writeTableWidths } = await import('./tableStore')
@@ -103,6 +104,113 @@ test('a mermaid error block gets no zoom controls', () => {
   attachMermaidZoom(host)
   assert.equal(host.parentElement, null)
   assert.equal(host.querySelector('.mermaid-zoom'), null)
+})
+
+test('a diagram drag leaves labels and links selectable', () => {
+  const host = document.createElement('div')
+  host.innerHTML =
+    '<svg><a href="#"><rect></rect></a><text>label</text><tspan>span</tspan><foreignObject></foreignObject><rect id="free"></rect></svg>'
+  assert.equal(canStartDiagramPan(host.querySelector('text')), false)
+  assert.equal(canStartDiagramPan(host.querySelector('tspan')), false)
+  assert.equal(canStartDiagramPan(host.querySelector('foreignObject')), false)
+  assert.equal(canStartDiagramPan(host.querySelector('a')), false)
+  assert.equal(canStartDiagramPan(host.querySelector('a rect')), false)
+  assert.equal(canStartDiagramPan(host.querySelector('#free')), true)
+  assert.equal(canStartDiagramPan(host), true)
+  assert.equal(canStartDiagramPan(null), true)
+})
+
+test('a diagram drag scrolls against the pointer movement', () => {
+  assert.equal(diagramPanScroll(100, 50, 80), 70)
+  assert.equal(diagramPanScroll(0, 10, 40), -30)
+})
+
+test('a zoomed mermaid diagram pans by dragging but keeps text selection', () => {
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML =
+    '<svg width="600" height="400"><rect width="600" height="400"></rect><text>label</text></svg>'
+  Object.defineProperty(host, 'scrollWidth', { configurable: true, value: 800 })
+  Object.defineProperty(host, 'scrollHeight', { configurable: true, value: 600 })
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 400 })
+  Object.defineProperty(host, 'clientHeight', { configurable: true, value: 300 })
+  host.scrollLeft = 100
+  host.scrollTop = 60
+  attachDiagramPan(host)
+
+  const pointer = (type: string, target: Element, x: number, y: number) => {
+    const event = new window.MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+    })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    target.dispatchEvent(event)
+  }
+
+  const label = host.querySelector('text')!
+  pointer('pointerdown', label, 200, 150)
+  pointer('pointermove', label, 120, 100)
+  pointer('pointerup', label, 120, 100)
+  assert.equal(host.scrollLeft, 100)
+  assert.equal(host.scrollTop, 60)
+
+  const shape = host.querySelector('rect')!
+  pointer('pointerdown', shape, 300, 200)
+  pointer('pointermove', shape, 260, 170)
+  assert.equal(host.scrollLeft, 140)
+  assert.equal(host.scrollTop, 90)
+  assert.equal(host.classList.contains('dragging'), true)
+  pointer('pointerup', shape, 260, 170)
+  assert.equal(host.classList.contains('dragging'), false)
+
+  const click = new window.MouseEvent('click', { bubbles: true, cancelable: true })
+  shape.dispatchEvent(click)
+  assert.equal(click.defaultPrevented, true)
+  const next = new window.MouseEvent('click', { bubbles: true, cancelable: true })
+  shape.dispatchEvent(next)
+  assert.equal(next.defaultPrevented, false)
+})
+
+test('a diagram that fits still pans from its background', () => {
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML = '<svg width="200" height="100"></svg>'
+  attachDiagramPan(host)
+
+  const pointer = (type: string, x: number, y: number) => {
+    const event = new window.MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+    })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    host.dispatchEvent(event)
+  }
+  pointer('pointerdown', 100, 100)
+  pointer('pointermove', 50, 50)
+  assert.equal(host.classList.contains('dragging'), true)
+  pointer('pointerup', 50, 50)
+  assert.equal(host.classList.contains('dragging'), false)
+})
+
+test('a mermaid diagram starts at its native size instead of the fitted width', () => {
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML =
+    '<svg width="100%" viewBox="0 0 800 400"><rect width="800" height="400"></rect></svg>'
+  const svg = host.querySelector('svg') as SVGSVGElement
+  Object.defineProperty(svg, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ width: 320, height: 160 }),
+  })
+  attachMermaidZoom(host)
+  assert.equal(svg.style.width, '800px')
+  assert.equal(host.parentElement?.querySelector('.mermaid-zoom-value')?.textContent, '100%')
 })
 
 test('a table starts at the share its columns need and fills the row', async () => {

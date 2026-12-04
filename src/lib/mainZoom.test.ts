@@ -12,9 +12,11 @@ import {
   zoomAnchor,
 } from './mainZoom'
 
-test('excalidraw and html view use the full width', () => {
+test('excalidraw, pdf and html view use the full width', () => {
   assert.equal(usesFullMainWidth('excalidraw', 'view'), true)
   assert.equal(usesFullMainWidth('excalidraw', 'edit'), true)
+  assert.equal(usesFullMainWidth('pdf', 'view'), true)
+  assert.equal(usesFullMainWidth('pdf', 'edit'), true)
   assert.equal(usesFullMainWidth('html', 'view'), true)
   assert.equal(usesFullMainWidth('html', 'edit'), false)
   assert.equal(usesFullMainWidth('markdown', 'view'), false)

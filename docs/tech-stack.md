@@ -19,6 +19,7 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | Code highlighting | Shiki | 4.5 | Rendered code blocks |
 | Diagrams | Mermaid | 12.2 | Flowcharts and other diagrams in Markdown |
 | Drawing | Excalidraw | 0.18 | Editing `.excalidraw` scenes |
+| PDF | pdfjs-dist | 6.5 | Parsing PDFs, page canvases and the selectable text layer |
 | Icons | material-symbols | 0.48 | Interface icons |
 | Native dialogs | `@tauri-apps/plugin-dialog` | 2.8 | Folder picker and save dialog |
 | Backend | Rust | 2021 edition, 1.77+ | Files, search, watching, config |
@@ -26,9 +27,11 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | Directory walking | walkdir | 2 | Built-in search fallback |
 | Regex | regex | 1 | Regex search without an external process |
 | Serialization | serde / serde_json | 1 | IPC payloads and the roots config |
+| Zip | zip | 4 | `.mdlite` export and import |
 | Encoding | base64 | 0.22 | Upload payloads from the webview |
 | IDs | uuid | 1 | Root folder identifiers |
 | Icon pipeline | sharp | 0.35 | Build-time image composition |
+| Static assets | vite-plugin-static-copy | 4.1 | Copies pdf.js CMaps and standard fonts into the build |
 | TypeScript runner | tsx | 4 | Runs the TypeScript test files and the icon script |
 | Test DOM | jsdom | 29 | DOM used by the editor-key tests |
 | Tauri CLI | `@tauri-apps/cli` | 2.12 | `dev` and `build` commands |
@@ -50,18 +53,19 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 
 ## Back end
 
-The Rust side exposes 21 commands. Most filesystem work runs as async commands on worker threads instead of the native main thread. Config-only commands and `save_text_file` are synchronous. It owns:
+The Rust side exposes 27 commands. Most filesystem work runs as async commands on worker threads instead of the native main thread. Config-only commands and `save_text_file` are synchronous. It owns:
 
 - The combined config: roots and their search switches, active roots, editor settings and shortcut overrides.
 - Reading and writing text, with an mtime, size and content-hash check before overwrite.
 - File operations: create, rename, move, copy, trash and restore.
+- `.mdlite` bundle export and import: a zip with a manifest and the chosen files, with traversal checks on import.
 - Media upload validation and storage.
 - Content search with `rg` when available and a built-in fallback.
 - Recursive watching with debounce.
 - Typed Vim settings in the app config: leader, clipboard targets, line numbers, indentation, search and remaps.
 - Opening a file in the operating system's default app and saving a temporary file wherever the user chooses.
 
-The heavy dependencies are deliberate: `notify` gives one watcher across macOS and Windows, `walkdir` keeps the fallback search simple, and `regex` validates and runs patterns without spawning another process. `serde` keeps the IPC payloads typed on both sides.
+The heavy dependencies are deliberate: `notify` gives one watcher across macOS and Windows, `walkdir` keeps the fallback search simple, `regex` validates and runs patterns without spawning another process, and `zip` keeps `.mdlite` bundles as ordinary zips. `serde` keeps the IPC payloads typed on both sides. `pdfjs-dist` and its worker are loaded only when a PDF opens, so the main bundle stays small.
 
 ## Build and release
 

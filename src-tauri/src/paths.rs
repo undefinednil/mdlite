@@ -90,11 +90,20 @@ pub fn is_ignored(rel: &str) -> bool {
         if part.is_empty() {
             continue;
         }
-        if part.starts_with('.') || IGNORED_DIRS.contains(&part) {
+        if IGNORED_DIRS.contains(&part) {
             return true;
         }
     }
     false
+}
+
+pub fn is_ds_store(rel: &str) -> bool {
+    rel.split('/').any(|part| part == ".DS_Store")
+}
+
+/** App ignore rules plus the optional .DS_Store filter. */
+pub fn is_skipped(rel: &str, hide_ds_store: bool) -> bool {
+    is_ignored(rel) || (hide_ds_store && is_ds_store(rel))
 }
 
 pub fn is_media_name(name: &str) -> bool {
@@ -156,10 +165,24 @@ mod tests {
     }
 
     #[test]
-    fn ignores_hidden_and_build_dirs() {
+    fn ignores_build_and_trash_dirs_but_keeps_dot_entries() {
         assert!(is_ignored(".git/config"));
         assert!(is_ignored("docs/.obsidian/app.json"));
         assert!(is_ignored("node_modules/pkg/index.js"));
+        assert!(is_ignored(".mdlite-trash/note.md"));
+        assert!(!is_ignored(".env"));
+        assert!(!is_ignored("docs/.drafts/plan.md"));
         assert!(!is_ignored("docs/notes.md"));
+        assert!(!is_ignored(".DS_Store"));
+    }
+
+    #[test]
+    fn the_ds_store_filter_is_optional() {
+        assert!(is_ds_store(".DS_Store"));
+        assert!(is_ds_store("docs/.DS_Store"));
+        assert!(!is_ds_store("docs/notes.md"));
+        assert!(is_skipped("docs/.DS_Store", true));
+        assert!(!is_skipped("docs/.DS_Store", false));
+        assert!(is_skipped(".git/config", false));
     }
 }

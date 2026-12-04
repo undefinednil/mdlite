@@ -88,6 +88,8 @@ interface Props {
   onError: (message: string) => void
   onCollapseAll: () => void
   onFocusRoot: (rootId: string) => void
+  onExportBundle: (rootId: string, path: RelPath) => void
+  onImportBundle: (rootId: string, dir: RelPath) => void
 }
 
 interface ContextMenuState {
@@ -133,6 +135,8 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
   onError,
   onCollapseAll,
   onFocusRoot,
+  onExportBundle,
+  onImportBundle,
 }: Props, ref) {
   const [filter, setFilter] = useState('')
   const [filterMode, setFilterMode] = useState<'contains' | 'glob' | 'regex'>('contains')
@@ -951,6 +955,18 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
             disabled: !operationsFor(menuTarget.rootId).getSnapshot().clipboard,
             action: () => void pasteInto(menuTarget.rootId, menuTarget.path),
           },
+          {
+            key: 'exportBundle',
+            label: 'Export as .mdlite…',
+            icon: 'archive',
+            action: () => onExportBundle(menuTarget.rootId, menuTarget.path),
+          },
+          {
+            key: 'importBundle',
+            label: 'Import .mdlite…',
+            icon: 'unarchive',
+            action: () => onImportBundle(menuTarget.rootId, menuTarget.path),
+          },
         ]
       : [
           {
@@ -997,6 +1013,22 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
               )
               if (row) void rename(row)
             },
+          },
+          {
+            key: 'exportBundle',
+            label: 'Export as .mdlite…',
+            icon: 'archive',
+            action: () => onExportBundle(menuTarget.rootId, menuTarget.path),
+          },
+          {
+            key: 'importBundle',
+            label: 'Import .mdlite…',
+            icon: 'unarchive',
+            action: () =>
+              onImportBundle(
+                menuTarget.rootId,
+                menuTarget.type === 'dir' ? menuTarget.path : dirname(menuTarget.path),
+              ),
           },
           {
             key: 'delete',

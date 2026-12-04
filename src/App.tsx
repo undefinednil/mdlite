@@ -1,12 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { AbsPath, AppSettings, RelPath, RootEntry, RootedPath, TreeNode } from '../shared/types'
+import type { AbsPath, AppSettings, BundleFile, RelPath, RootEntry, RootedPath, TreeNode } from '../shared/types'
 import { api } from './api'
+import { BundleExportDialog } from './components/BundleExportDialog'
 import { Editor } from './components/Editor'
 import { FileTree, type FileTreeHandle } from './components/FileTree'
 import { FolderView } from './components/FolderView'
 import { HtmlView, type HtmlViewHandle } from './components/HtmlView'
+import type { PdfViewHandle } from './components/PdfView'
 import { MarkdownView } from './components/MarkdownView'
 import { MediaView } from './components/MediaView'
 import { Palette, type PaletteMode } from './components/Palette'
@@ -27,6 +29,7 @@ import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPat
 import { activateTab as promoteTab, overflowTab, placeTab, removeTab, TAB_LIMIT } from './lib/tabs'
 import { searchableRoots } from './lib/searchRoots'
 import { adoptRoots, moveRootData, removeRootData, sweepRoot } from './lib/localStore'
+import { collectBundleData, restoreBundleData } from './lib/bundleData'
 import { editorSettingsFromApp } from './lib/vimConfig'
 import { isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
 import { appShortcutAllowed } from './lib/keyboard'
@@ -43,6 +46,7 @@ import { collectFiles, collectFolders, collectPaths, findNode, walkTree } from '
 import { applyVimSettings } from './lib/vim'
 
 const ExcalidrawView = lazy(() => import('./components/ExcalidrawView'))
+const PdfView = lazy(() => import('./components/PdfView'))
 
 const MAX_SCRATCH_BYTES = 4_000_000
 const MAX_UPLOAD_BYTES = 60 * 1024 * 1024
@@ -68,6 +72,14 @@ interface OpenTab {
   scratch: boolean
   name: string
   snapshot: SessionSnapshot
+}
+
+interface BundleExportState {
+  rootId: string
+  path: RelPath
+  name: string
+  files: BundleFile[]
+  selected: Set<string>
 }
 
 export default function App() {
@@ -105,10 +117,14 @@ export default function App() {
   const [findTotal, setFindTotal] = useState(0)
   const [findFocusTick, setFindFocusTick] = useState(0)
   const [penOpen, setPenOpen] = useState(false)
+  const [bundleExport, setBundleExport] = useState<BundleExportState | null>(null)
+  const [bundleBusy, setBundleBusy] = useState(false)
   const [tabs, setTabs] = useState<OpenTab[]>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
   const [folderView, setFolderView] = useState(false)
   const findIndexRef = useRef(0)
+  const findOpenRef = useRef(findOpen)
+  findOpenRef.current = findOpen
 
   const treeFocusRef = useRef<(() => void) | null>(null)
   const fileTreeRef = useRef<FileTreeHandle>(null)
@@ -121,6 +137,7 @@ export default function App() {
   const scrollRatios = useRef(new Map<string, number>())
   const scrollRef = useRef<HTMLDivElement>(null)
   const htmlViewRef = useRef<HtmlViewHandle>(null)
+  const pdfViewRef = useRef<PdfViewHandle>(null)
   const mainRef = useRef<HTMLElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const zoomPathRef = useRef<string | null>(null)
@@ -161,6 +178,9 @@ export default function App() {
 
   const focusedRootIdRef = useRef(focusedRootId)
   focusedRootIdRef.current = focusedRootId
+
+  const currentDirsRef = useRef(currentDirs)
+  currentDirsRef.current = currentDirs
 
   const activeRootIdsRef = useRef(activeRootIds)
   activeRootIdsRef.current = activeRootIds
@@ -344,6 +364,8 @@ export default function App() {
   const setZoom = useCallback(
     (next: number) => {
       if (fullMainWidthRef.current || next === mainZoomRef.current) return
+      const current = session.getSnapshot().document
+      if (current && fileType(current.path).kind === 'pdf') return
       if (!zoomAnchorRef.current) {
         const element = activeScroller()
         if (element) {
@@ -360,7 +382,7 @@ export default function App() {
       mainZoomRef.current = next
       setMainZoom(next)
     },
-    [activeScroller],
+    [activeScroller, session],
   )
 
   useLayoutEffect(() => {
@@ -641,6 +663,11 @@ export default function App() {
         setJump(jumpTarget ?? null)
         activateTabById(existing.id)
         requestAnimationFrame(() => {
+          const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
+          if (pdf) {
+            pdf.focus()
+            return
+          }
           const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
           if (frame) frame.focus()
           else if (mainFocusRef.current) mainFocusRef.current()
@@ -742,6 +769,11 @@ export default function App() {
         session.setMode('view')
         setJump(jumpTarget ?? null)
         requestAnimationFrame(() => {
+          const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
+          if (pdf) {
+            pdf.focus()
+            return
+          }
           const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
           if (frame) frame.focus()
           else if (mainFocusRef.current) mainFocusRef.current()
@@ -1050,6 +1082,7 @@ export default function App() {
   }, [])
 
   const updateSettings = useCallback((next: AppSettings) => {
+    const dsStoreChanged = settingsRef.current.hideDsStore !== next.hideDsStore
     settingsRef.current = next
     setSettings(next)
     const seq = ++settingsSeqRef.current
@@ -1061,6 +1094,7 @@ export default function App() {
         if (seq !== settingsSeqRef.current) return
         settingsRef.current = data.settings
         setSettings(data.settings)
+        if (dsStoreChanged) setTreeTick((value) => value + 1)
       })
       .catch(async (err: Error) => {
         if (seq !== settingsSeqRef.current) return
@@ -1186,6 +1220,11 @@ export default function App() {
       folder.focus()
       return
     }
+    const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
+    if (pdf) {
+      pdf.focus()
+      return
+    }
     const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
     if (frame) {
       frame.focus()
@@ -1289,8 +1328,7 @@ export default function App() {
       else if (
         !showSettings &&
         !showTrash &&
-        snapshot.document &&
-        fileType(snapshot.document.path).kind !== 'html'
+        snapshot.document
       ) {
         setFindOpen(true)
         setFindFocusTick((tick) => tick + 1)
@@ -1315,18 +1353,46 @@ export default function App() {
   }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled])
 
   const closeFind = useCallback(() => {
+    htmlViewRef.current?.clearFind()
+    pdfViewRef.current?.clearFind()
     setFindOpen(false)
     focusMain()
   }, [focusMain])
 
-  const stepFind = useCallback((direction: 1 | -1) => {
-    const hits = findHitsRef.current
-    if (!hits.length) return
-    const next = (findIndexRef.current + direction + hits.length) % hits.length
-    findIndexRef.current = next
-    setFindIndex(next)
-    activateFindHit(hits, next)
+  const onViewFindResult = useCallback((total: number, index: number) => {
+    if (!findOpenRef.current) return
+    findIndexRef.current = index
+    setFindIndex(index)
+    setFindTotal(total)
   }, [])
+
+  const findSensitive = findCaseSensitive(
+    findQuery,
+    settings.vimEnabled ? settings.ignoreCase : true,
+    settings.vimEnabled ? settings.smartCase : false,
+  )
+
+  const stepFind = useCallback(
+    (direction: 1 | -1) => {
+      const current = session.getSnapshot().document
+      const currentKind = current ? fileType(current.path).kind : null
+      if (currentKind === 'html') {
+        htmlViewRef.current?.stepFind(direction)
+        return
+      }
+      if (currentKind === 'pdf') {
+        pdfViewRef.current?.stepFind(direction)
+        return
+      }
+      const hits = findHitsRef.current
+      if (!hits.length) return
+      const next = (findIndexRef.current + direction + hits.length) % hits.length
+      findIndexRef.current = next
+      setFindIndex(next)
+      activateFindHit(hits, next)
+    },
+    [session],
+  )
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1543,23 +1609,17 @@ export default function App() {
       if (root) clearFindHits(root)
       return
     }
+    const currentKind = doc ? fileType(doc.path).kind : null
+    if (currentKind === 'html' || currentKind === 'pdf') return
     const hits = root
-      ? markFindHits(
-          root,
-          findQuery,
-          findCaseSensitive(
-            findQuery,
-            settings.vimEnabled ? settings.ignoreCase : true,
-            settings.vimEnabled ? settings.smartCase : false,
-          ),
-        )
+      ? markFindHits(root, findQuery, findSensitive)
       : []
     findHitsRef.current = hits
     findIndexRef.current = 0
     setFindIndex(0)
     setFindTotal(hits.length)
     if (hits.length) activateFindHit(hits, 0)
-  }, [findOpen, findQuery, draft, doc?.path, mode, settings.vimEnabled, settings.ignoreCase, settings.smartCase])
+  }, [findOpen, findQuery, findSensitive, draft, doc?.path, mode])
 
   useEffect(() => {
     if (!findOpen) return
@@ -1656,6 +1716,104 @@ export default function App() {
     }
   }, [captureActiveTab, confirmSave, makeRoom, nextTabId, rememberScroll, session])
 
+  const importBundleInto = useCallback(async (rootId: string, dir: RelPath, source: AbsPath) => {
+    const result = await api.forRoot(rootId).importBundle(source, dir)
+    const counts = restoreBundleData(localStorage, rootId, result.path, result.data, result.kind)
+    setTreeTick((value) => value + 1)
+    setExpanded((prev) => {
+      const next = new Set(prev[rootId] ?? [relPath('')])
+      next.add(relPath(''))
+      for (const parent of ancestors(result.path)) next.add(parent)
+      if (result.kind === 'dir') next.add(result.path)
+      return { ...prev, [rootId]: next }
+    })
+    setFocusedRootId(rootId)
+    setSelected(rootedPath(rootId, result.path))
+    const extra = counts.overlays + counts.tables > 0 ? ' with its drawing and layout data' : ''
+    setNotice(`Imported ${baseName(result.path)}${extra}`)
+  }, [])
+
+  const chooseBundleImport = useCallback(
+    async (rootId: string, dir: RelPath) => {
+      try {
+        const { open } = await import('@tauri-apps/plugin-dialog')
+        const picked = await open({
+          multiple: true,
+          title: 'Import .mdlite bundles',
+          filters: [{ name: 'mdlite bundle', extensions: ['mdlite'] }],
+        })
+        if (!picked) return
+        const paths = Array.isArray(picked) ? picked : [picked]
+        for (const path of paths) {
+          await importBundleInto(rootId, dir, absPath(path))
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [importBundleInto],
+  )
+
+  const startBundleExport = useCallback(
+    async (rootId: string, path: RelPath) => {
+      if (!(await confirmSave())) return
+      try {
+        const files = await api.forRoot(rootId).bundleFiles(path)
+        if (!files.length) {
+          setError('There are no files to export')
+          return
+        }
+        const rootName = roots.find((root) => root.id === rootId)?.name ?? ''
+        setBundleExport({
+          rootId,
+          path,
+          name: baseName(path) || rootName || 'bundle',
+          files,
+          selected: new Set(files.map((file) => file.path)),
+        })
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [confirmSave, roots],
+  )
+
+  const runBundleExport = useCallback(async () => {
+    const current = bundleExport
+    if (!current || !current.selected.size || bundleBusy) return
+    const entries = current.files.filter((file) => current.selected.has(file.path))
+    setBundleBusy(true)
+    try {
+      const { save } = await import('@tauri-apps/plugin-dialog')
+      const picked = await save({
+        defaultPath: `${baseName(current.path) || current.name}.mdlite`,
+        filters: [{ name: 'mdlite bundle', extensions: ['mdlite'] }],
+      })
+      if (typeof picked !== 'string') return
+      const target = /\.mdlite$/i.test(picked) ? picked : `${picked}.mdlite`
+      const data = collectBundleData(
+        localStorage,
+        current.rootId,
+        current.path,
+        entries.map((file) => file.path),
+      )
+      await api
+        .forRoot(current.rootId)
+        .exportBundle(
+          current.path,
+          absPath(target),
+          entries.map((file) => file.path),
+          data,
+        )
+      setBundleExport(null)
+      setNotice(`Exported ${entries.length} file${entries.length === 1 ? '' : 's'}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBundleBusy(false)
+    }
+  }, [bundleBusy, bundleExport])
+
   const fileFromPath = useCallback(async (path: AbsPath, maxBytes: number): Promise<File | null> => {
     try {
       const response = await fetch(api.assetUrl(path))
@@ -1678,7 +1836,38 @@ export default function App() {
   }, [])
 
   const handleDroppedPaths = useCallback(
-    async (paths: string[]) => {
+    async (paths: string[], position?: { x: number; y: number }) => {
+      const bundles = paths.filter((path) => /\.mdlite$/i.test(path))
+      if (bundles.length) {
+        const rootId = focusedRootIdRef.current
+        if (!rootId) {
+          setError('Open a folder before importing a bundle')
+          return
+        }
+        const ratio = window.devicePixelRatio || 1
+        const element =
+          position === undefined
+            ? null
+            : document.elementFromPoint(position.x / ratio, position.y / ratio)
+        const row = element?.closest<HTMLElement>('.tree-row[data-root-id]')
+        const targetRootId = row?.dataset.rootId ?? rootId
+        const rowPath = relPath(row?.dataset.path ?? '')
+        const dir =
+          row && row.dataset.rootId !== undefined
+            ? row.dataset.type === 'dir'
+              ? rowPath
+              : dirname(rowPath)
+            : currentDirsRef.current[targetRootId] ?? relPath('')
+        for (const path of bundles) {
+          try {
+            await importBundleInto(targetRootId, dir, absPath(path))
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+            return
+          }
+        }
+        return
+      }
       const current = session.getSnapshot()
       const action = droppedFileAction(paths, Boolean(current.document && current.mode === 'edit'))
       if (!action) return
@@ -1694,7 +1883,7 @@ export default function App() {
       const file = await fileFromPath(absPath(action.path), MAX_SCRATCH_BYTES)
       if (file) await openScratchFile(file)
     },
-    [fileFromPath, insertMedia, openScratchFile, session],
+    [fileFromPath, importBundleInto, insertMedia, openScratchFile, session],
   )
 
   useEffect(() => {
@@ -1713,7 +1902,7 @@ export default function App() {
         }
         if (payload.type === 'drop') {
           setDragging(false)
-          void handleDroppedPaths(payload.paths)
+          void handleDroppedPaths(payload.paths, payload.position)
         }
       })
       .then((fn) => {
@@ -2123,6 +2312,25 @@ export default function App() {
     }
 
     if (activeType?.media || doc.binary) {
+      if (kind === 'pdf') {
+        return (
+          <Suspense fallback={<div className="centered muted">Loading PDF…</div>}>
+            <PdfView
+              ref={pdfViewRef}
+              url={docApi!.rawUrl(doc.path)}
+              name={baseName(doc.path)}
+              initialScrollRatio={
+                scrollRatios.current.get(rootedKey({ rootId: doc.rootId, path: doc.path })) ?? 0
+              }
+              findOpen={findOpen}
+              findQuery={findQuery}
+              findCaseSensitive={findSensitive}
+              onFindResult={onViewFindResult}
+              thumbnails={settings.pdfThumbnails}
+            />
+          </Suspense>
+        )
+      }
       return <MediaView path={doc.path} rootApi={docApi!} size={doc.size} />
     }
 
@@ -2171,6 +2379,10 @@ export default function App() {
           initialScrollRatio={
             scrollRatios.current.get(rootedKey({ rootId: doc.rootId, path: doc.path })) ?? 0
           }
+          findOpen={findOpen}
+          findQuery={findQuery}
+          findCaseSensitive={findSensitive}
+          onFindResult={onViewFindResult}
         />
       )
     }
@@ -2211,6 +2423,7 @@ export default function App() {
         {
           '--main-width': `${settings.mainWidth ?? 100}%`,
           '--sidebar-width': `${sidebarWidth}px`,
+          '--diagram-max-height': `${settings.diagramMaxHeight ?? 80}vh`,
         } as CSSProperties
       }
     >
@@ -2287,6 +2500,8 @@ export default function App() {
               )
             }
             onFocusRoot={setFocusedRootId}
+            onExportBundle={(rootId, path) => void startBundleExport(rootId, path)}
+            onImportBundle={(rootId, dir) => void chooseBundleImport(rootId, dir)}
           />
         )}
       </aside>
@@ -2553,12 +2768,44 @@ export default function App() {
         <div className="drop-overlay">
           <div className="drop-card">
             <span className="material-symbols-rounded">upload_file</span>
-            <span>Drop a file to open it temporarily</span>
+            <span>Drop a file to open it, or a .mdlite bundle to import it</span>
           </div>
         </div>
       )}
 
       <DialogHost />
+
+      {bundleExport && (
+        <BundleExportDialog
+          name={bundleExport.name}
+          files={bundleExport.files}
+          selected={bundleExport.selected}
+          busy={bundleBusy}
+          onToggle={(path) =>
+            setBundleExport((current) => {
+              if (!current) return current
+              const selected = new Set(current.selected)
+              if (selected.has(path)) selected.delete(path)
+              else selected.add(path)
+              return { ...current, selected }
+            })
+          }
+          onToggleAll={(checked) =>
+            setBundleExport((current) =>
+              current
+                ? {
+                    ...current,
+                    selected: new Set(checked ? current.files.map((file) => file.path) : []),
+                  }
+                : current,
+            )
+          }
+          onCancel={() => {
+            if (!bundleBusy) setBundleExport(null)
+          }}
+          onExport={() => void runBundleExport()}
+        />
+      )}
 
       {cycle && (
         <div

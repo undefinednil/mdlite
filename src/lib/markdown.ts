@@ -154,14 +154,32 @@ async function highlightCode(root: HTMLElement, isCancelled: () => boolean) {
 const MERMAID_ZOOM_STEP = 0.25
 const MERMAID_ZOOM_MIN = 0.25
 const MERMAID_ZOOM_MAX = 4
+const DIAGRAM_PAN_THRESHOLD = 3
+const DIAGRAM_PAN_SELECTABLE = new Set(['text', 'tspan', 'foreignobject', 'a'])
+
+export function canStartDiagramPan(target: Element | null): boolean {
+  for (let node = target; node; node = node.parentElement) {
+    if (DIAGRAM_PAN_SELECTABLE.has(node.localName.toLowerCase())) return false
+  }
+  return true
+}
+
+export function diagramPanScroll(start: number, origin: number, current: number): number {
+  return start - (current - origin)
+}
 
 function diagramWidth(svg: SVGSVGElement, scale: number): number {
-  const measured = svg.getBoundingClientRect().width / scale
-  if (measured > 0) return Math.round(measured)
+  const viewBox = (svg.getAttribute('viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number)
+  if (viewBox.length === 4 && Number.isFinite(viewBox[2]) && viewBox[2]! > 0) {
+    return Math.round(viewBox[2]!)
+  }
   const attribute = Number(svg.getAttribute('width'))
   if (Number.isFinite(attribute) && attribute > 0) return Math.round(attribute)
-  const viewBox = svg.viewBox?.baseVal?.width ?? 0
-  return viewBox > 0 ? Math.round(viewBox) : 0
+  const measured = svg.getBoundingClientRect().width / scale
+  return measured > 0 ? Math.round(measured) : 0
 }
 
 function zoomButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
@@ -223,6 +241,76 @@ export function attachMermaidZoom(host: HTMLElement) {
   apply()
 }
 
+export function attachDiagramPan(host: HTMLElement) {
+  let pointerId: number | null = null
+  let startX = 0
+  let startY = 0
+  let startLeft = 0
+  let startTop = 0
+  let panning = false
+  let suppressClick = false
+  let selectionWasCollapsed = true
+
+  const onPointerDown = (event: PointerEvent) => {
+    suppressClick = false
+    if (event.button !== 0 || event.pointerType !== 'mouse') return
+    const target = event.target instanceof Element ? event.target : null
+    if (!canStartDiagramPan(target)) return
+    pointerId = event.pointerId
+    startX = event.clientX
+    startY = event.clientY
+    startLeft = host.scrollLeft
+    startTop = host.scrollTop
+    panning = false
+    selectionWasCollapsed = window.getSelection()?.isCollapsed ?? true
+  }
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (pointerId !== event.pointerId) return
+    if (!panning) {
+      const selection = window.getSelection()
+      if (selectionWasCollapsed && selection && !selection.isCollapsed) {
+        pointerId = null
+        return
+      }
+      const dx = event.clientX - startX
+      const dy = event.clientY - startY
+      if (Math.abs(dx) < DIAGRAM_PAN_THRESHOLD && Math.abs(dy) < DIAGRAM_PAN_THRESHOLD) return
+      panning = true
+      host.classList.add('dragging')
+      window.getSelection()?.removeAllRanges()
+      host.setPointerCapture?.(event.pointerId)
+    }
+    event.preventDefault()
+    host.scrollLeft = diagramPanScroll(startLeft, startX, event.clientX)
+    host.scrollTop = diagramPanScroll(startTop, startY, event.clientY)
+  }
+
+  const onPointerEnd = (event: PointerEvent) => {
+    if (pointerId !== event.pointerId) return
+    if (panning) {
+      panning = false
+      suppressClick = true
+      host.classList.remove('dragging')
+      if (host.hasPointerCapture?.(event.pointerId)) host.releasePointerCapture(event.pointerId)
+    }
+    pointerId = null
+  }
+
+  const onClick = (event: MouseEvent) => {
+    if (!suppressClick) return
+    suppressClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  host.addEventListener('pointerdown', onPointerDown)
+  host.addEventListener('pointermove', onPointerMove)
+  host.addEventListener('pointerup', onPointerEnd)
+  host.addEventListener('pointercancel', onPointerEnd)
+  host.addEventListener('click', onClick, true)
+}
+
 async function renderMermaid(root: HTMLElement, isCancelled: () => boolean) {
   const blocks = Array.from(root.querySelectorAll('pre > code.language-mermaid'))
   if (!blocks.length) return
@@ -250,6 +338,7 @@ async function renderMermaid(root: HTMLElement, isCancelled: () => boolean) {
       continue
     }
     attachMermaidZoom(node)
+    attachDiagramPan(node)
   }
 }
 

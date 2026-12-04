@@ -26,6 +26,38 @@ const run = (command, args, options = {}) =>
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+function samplePdf() {
+  const pages = [
+    'BT /F1 24 Tf 40 100 Td (Hello PDF) Tj ET',
+    'BT /F1 24 Tf 40 100 Td (Second page) Tj ET',
+  ]
+  const page = (contents) =>
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents ${contents} 0 R >>`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    page(6),
+    page(7),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    null,
+    null,
+  ]
+  pages.forEach((content, index) => {
+    objects[index + 5] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+  })
+  let body = '%PDF-1.4\n'
+  const offsets = []
+  objects.forEach((object, index) => {
+    offsets.push(body.length)
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`
+  })
+  const xref = body.length
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(body, 'latin1')
+}
+
 async function build() {
   if (process.env.MDLITE_E2E_SKIP_BUILD === '1' && fs.existsSync(binary)) {
     console.log('e2e: using the existing packaged build')
@@ -62,6 +94,7 @@ async function main() {
   )
   const page = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:sans-serif}</style></head><body><h1>HTML preview</h1>${Array.from({ length: 80 }, (_, index) => `<p>line ${index}</p>`).join('')}<script>document.body.dataset.ready="yes"</script></body></html>`
   fs.writeFileSync(path.join(vault, 'page.html'), page)
+  fs.writeFileSync(path.join(vault, 'sample.pdf'), samplePdf())
   fs.copyFileSync(path.join(root, 'src', 'assets', 'logo.png'), path.join(vault, 'image.png'))
 
   const log = path.join(os.tmpdir(), `mdlite-e2e-${process.pid}.log`)

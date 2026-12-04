@@ -63,6 +63,102 @@ const SCROLL_SCRIPT = `<script data-mdlite-scroll>/* mdlite-zoom */(function () 
       typing: typing
     }, '*')
   }, true)
+  var findMarks = []
+  var findActive = -1
+  function ensureFindStyle() {
+    if (document.querySelector('style[data-mdlite-find]')) return
+    var style = document.createElement('style')
+    style.setAttribute('data-mdlite-find', '')
+    style.textContent = 'span[data-mdlite-find]{background-color:#fde68a !important;color:inherit !important;border-radius:2px}span[data-mdlite-find].mdlite-find-active{background-color:#f59e0b !important}'
+    ;(document.head || document.documentElement).appendChild(style)
+  }
+  function clearFindMarks() {
+    var marks = document.querySelectorAll('span[data-mdlite-find]')
+    var parents = []
+    for (var index = 0; index < marks.length; index += 1) {
+      var mark = marks[index]
+      var parent = mark.parentNode
+      if (!parent) continue
+      while (mark.firstChild) parent.insertBefore(mark.firstChild, mark)
+      parent.removeChild(mark)
+      if (parents.indexOf(parent) === -1) parents.push(parent)
+    }
+    for (var position = 0; position < parents.length; position += 1) {
+      if (parents[position].normalize) parents[position].normalize()
+    }
+    findMarks = []
+    findActive = -1
+  }
+  function reportFind() {
+    window.parent.postMessage({
+      source: 'mdlite-html',
+      type: 'find-result',
+      total: findMarks.length,
+      index: findActive < 0 ? 0 : findActive
+    }, '*')
+  }
+  function activateFind(index) {
+    if (!findMarks.length) {
+      findActive = -1
+      reportFind()
+      return
+    }
+    findActive = ((index % findMarks.length) + findMarks.length) % findMarks.length
+    for (var position = 0; position < findMarks.length; position += 1) {
+      if (position === findActive) findMarks[position].classList.add('mdlite-find-active')
+      else findMarks[position].classList.remove('mdlite-find-active')
+    }
+    var mark = findMarks[findActive]
+    var rect = mark.getBoundingClientRect ? mark.getBoundingClientRect() : null
+    if (rect) window.scrollBy({ top: rect.top - window.innerHeight * 0.35, left: 0, behavior: 'auto' })
+    reportFind()
+  }
+  function runFind(query, caseSensitive) {
+    query = String(query || '').trim()
+    clearFindMarks()
+    if (!query) {
+      reportFind()
+      return
+    }
+    ensureFindStyle()
+    var needle = caseSensitive ? query : query.toLowerCase()
+    var root = document.body || document.documentElement
+    if (!root) {
+      reportFind()
+      return
+    }
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    var nodes = []
+    while (walker.nextNode()) {
+      var node = walker.currentNode
+      var parent = node.parentElement
+      if (parent && parent.closest('script, style, noscript, template')) continue
+      var haystack = caseSensitive ? node.nodeValue : (node.nodeValue || '').toLowerCase()
+      if (haystack && haystack.indexOf(needle) !== -1) nodes.push(node)
+    }
+    for (var index = 0; index < nodes.length && findMarks.length < 500; index += 1) {
+      var text = nodes[index]
+      var value = text.nodeValue || ''
+      var lower = caseSensitive ? value : value.toLowerCase()
+      var fragment = document.createDocumentFragment()
+      var cursor = 0
+      var at = lower.indexOf(needle)
+      while (at !== -1 && findMarks.length < 500) {
+        if (at > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, at)))
+        var mark = document.createElement('span')
+        mark.setAttribute('data-mdlite-find', '')
+        mark.textContent = value.slice(at, at + needle.length)
+        fragment.appendChild(mark)
+        findMarks.push(mark)
+        cursor = at + needle.length
+        at = lower.indexOf(needle, cursor)
+      }
+      if (cursor < value.length) fragment.appendChild(document.createTextNode(value.slice(cursor)))
+      if (text.parentNode) text.parentNode.replaceChild(fragment, text)
+    }
+    if (findMarks.length) activateFind(0)
+    else reportFind()
+  }
   window.addEventListener('message', function (event) {
     var data = event.data
     if (!data || data.source !== 'mdlite') return
@@ -74,6 +170,20 @@ const SCROLL_SCRIPT = `<script data-mdlite-scroll>/* mdlite-zoom */(function () 
       window.scrollTo({ top: maxScroll(), left: 0, behavior: behavior })
     } else if (data.type === 'restore') {
       window.scrollTo({ top: maxScroll() * (Number(data.ratio) || 0), left: 0, behavior: 'auto' })
+    } else if (data.type === 'find') {
+      runFind(data.query, !!data.caseSensitive)
+    } else if (data.type === 'find-step') {
+      if (findMarks.length) activateFind(findActive + (Number(data.direction) < 0 ? -1 : 1))
+      else reportFind()
+    } else if (data.type === 'find-clear') {
+      clearFindMarks()
+    } else if (data.type === 'find-state') {
+      window.parent.postMessage({
+        source: 'mdlite-html',
+        type: 'find-state',
+        total: findMarks.length,
+        index: findActive < 0 ? 0 : findActive
+      }, '*')
     }
   })
 })()</script>`

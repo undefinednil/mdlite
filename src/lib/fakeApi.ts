@@ -1,8 +1,10 @@
 import type {
   AbsPath,
   AppSettings,
+  BundleFile,
   GrepFile,
   GrepResponse,
+  ImportedBundle,
   InfoResponse,
   RelPath,
   RootEntry,
@@ -16,6 +18,15 @@ import { documentUrl } from './documentUrl'
 import { defaultAppSettings } from './settings'
 
 const TRASH_DIR = '.mdlite-trash'
+const IGNORED_DIRS = new Set(['.git', 'node_modules', '.obsidian', '.trash', '.cache', 'dist', TRASH_DIR])
+
+function isIgnoredPath(path: string): boolean {
+  return path.split('/').some((part) => IGNORED_DIRS.has(part))
+}
+
+function isDsStorePath(path: string): boolean {
+  return path.split('/').includes('.DS_Store')
+}
 
 interface FakeEntry {
   kind: 'file' | 'dir'
@@ -38,7 +49,15 @@ export interface FakeApi extends Api, RootApi {
   readonly opened: string[]
   readonly openedUrls: string[]
   readonly revealed: string[]
+  readonly reads: string[]
   readonly exported: Map<string, string>
+  readonly exportedBundles: {
+    path: RelPath
+    target: AbsPath
+    entries: RelPath[]
+    data: unknown
+  }[]
+  readonly importedBundles: { source: AbsPath; dir: RelPath }[]
   writeFile(path: RelPath, content: string): void
   deleteFile(path: RelPath): void
 }
@@ -51,6 +70,7 @@ export interface FakeApiOptions {
   activeRootId?: string
   activeRootIds?: string[]
   files?: Record<string, string>
+  binaryFiles?: string[]
   dirs?: string[]
   settings?: AppSettings
   settingsPath?: string
@@ -93,9 +113,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const now = options.now ?? (() => Date.now())
   const vaults = new Map<string, Map<string, FakeEntry>>()
   const exported = new Map<string, string>()
+  const exportedBundles: FakeApi['exportedBundles'] = []
+  const importedBundles: FakeApi['importedBundles'] = []
   const opened: string[] = []
   const openedUrls: string[] = []
   const revealed: string[] = []
+  const reads: string[] = []
   const listeners = new Set<(change: { rootId: string; paths: RelPath[] }) => void>()
 
   for (const root of roots) vaults.set(root.id, new Map())
@@ -104,6 +127,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     lastMtime = Math.max(now(), lastMtime + 1)
     return lastMtime
   }
+
+  const isSkippedPath = (path: string): boolean =>
+    isIgnoredPath(path) || (settings.hideDsStore && isDsStorePath(path))
 
   const rootById = (id: string): RootEntry | null =>
     roots.find((root) => root.id === id) ?? null
@@ -185,9 +211,6 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (name.includes('/') || name.includes('\\')) {
       throw new ApiError('name cannot contain slashes', 'bad_request')
     }
-    if (name.startsWith('.')) {
-      throw new ApiError('name cannot start with a dot', 'bad_request')
-    }
     if (byteSize(name) > 200) {
       throw new ApiError('name is too long', 'bad_request')
     }
@@ -196,7 +219,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const buildTree = (entries: Map<string, FakeEntry>): TreeNode[] => {
     const children = new Map<string, Set<string>>()
     for (const path of entries.keys()) {
-      if (path.split('/').some((part) => part.startsWith('.'))) continue
+      if (isSkippedPath(path)) continue
       let parent = ''
       for (const part of path.split('/')) {
         const child = parent ? `${parent}/${part}` : part
@@ -251,8 +274,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     const path = normalizePath(dir)
     if (path) vault(initialRoot).set(path, { kind: 'dir', content: '', mtime: stamp(), size: 0 })
   }
+  const binaryFiles = new Set((options.binaryFiles ?? []).map(normalizePath))
   for (const [path, content] of Object.entries(options.files ?? {})) {
-    putFile(initialRoot, normalizePath(path), content, stamp())
+    const normalized = normalizePath(path)
+    putFile(initialRoot, normalized, content, stamp(), binaryFiles.has(normalized))
   }
 
   const info = async (): Promise<InfoResponse> => ({
@@ -273,6 +298,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
 
     read: async (path: RelPath) => {
       const normalized = normalizePath(path)
+      reads.push(normalized)
       const entry = vault(rootId).get(normalized)
       if (!entry) throw new ApiError('not found', 'not_found')
       if (entry.kind === 'dir') throw new ApiError('is a folder', 'bad_request')
@@ -337,7 +363,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       }
       const needle = opts.caseSensitive ? query : query.toLowerCase()
       for (const [path, entry] of vault(rootId)) {
-        if (entry.kind !== 'file' || path.split('/').some((part) => part.startsWith('.'))) continue
+        if (entry.kind !== 'file' || isSkippedPath(path)) continue
         const matches: { line: number; text: string }[] = []
         const lines = entry.content.split('\n')
         for (let index = 0; index < lines.length; index += 1) {
@@ -513,6 +539,54 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       emit(rootId, [source, target])
       return { path: target }
     },
+
+    bundleFiles: async (path: RelPath): Promise<BundleFile[]> => {
+      const base = normalizePath(path)
+      const baseEntry = base ? vault(rootId).get(base) : undefined
+      if (base && !baseEntry) throw new ApiError('not found', 'not_found')
+      if (baseEntry?.kind === 'file') {
+        return [
+          { path: relPath(base), rel: baseName(base), size: baseEntry.size },
+        ]
+      }
+      const files: BundleFile[] = []
+      for (const [entryPath, entry] of vault(rootId)) {
+        if (entry.kind !== 'file' || isSkippedPath(entryPath)) continue
+        if (base && !entryPath.startsWith(`${base}/`)) continue
+        files.push({
+          path: relPath(entryPath),
+          rel: base ? entryPath.slice(base.length + 1) : entryPath,
+          size: entry.size,
+        })
+      }
+      files.sort((a, b) => a.rel.localeCompare(b.rel))
+      return files
+    },
+
+    exportBundle: async (
+      path: RelPath,
+      target: AbsPath,
+      entries: RelPath[],
+      data: unknown,
+    ) => {
+      exportedBundles.push({
+        path: normalizePath(path),
+        target,
+        entries: entries.map((entry) => relPath(entry)),
+        data: clone(data),
+      })
+    },
+
+    importBundle: async (source: AbsPath, dir: RelPath): Promise<ImportedBundle> => {
+      const stem = baseName(source).replace(/\.mdlite$/i, '') || 'bundle'
+      const target = relPath([normalizePath(dir), stem].filter(Boolean).join('/'))
+      if (vault(rootId).has(target)) throw new ApiError('target already exists', 'exists')
+      ensureParent(rootId, target)
+      vault(rootId).set(target, { kind: 'dir', content: '', mtime: stamp(), size: 0 })
+      importedBundles.push({ source, dir: relPath(dir) })
+      emit(rootId, [target])
+      return { path: target, kind: 'dir', data: {} }
+    },
   })
 
   const active = rootApi(initialRoot)
@@ -522,7 +596,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     opened,
     openedUrls,
     revealed,
+    reads,
     exported,
+    exportedBundles,
+    importedBundles,
 
     info,
     addRoot: async (path: AbsPath, name?: string) => {
@@ -653,6 +730,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     'trashList',
     'purgeTrash',
     'restore',
+    'bundleFiles',
+    'exportBundle',
+    'importBundle',
   ] as const) {
     Object.defineProperty(api, method, {
       value: (...args: unknown[]) =>

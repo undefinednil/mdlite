@@ -516,6 +516,9 @@ mod tests {
         assert_eq!(config.settings.vim_leader, "Space");
         assert_eq!(config.settings.line_numbers, "relative");
         assert!(config.settings.shortcuts.is_empty());
+        assert_eq!(config.settings.diagram_max_height, 80);
+        assert!(config.settings.hide_ds_store);
+        assert!(config.settings.pdf_thumbnails);
     }
 
     #[test]
@@ -534,10 +537,13 @@ mod tests {
         assert!(config.settings.word_wrap);
         assert_eq!(config.settings.line_numbers, "relative");
         assert_eq!(config.settings.sidebar_width, 296);
+        assert_eq!(config.settings.diagram_max_height, 80);
         assert!(config.settings.show_mode_toggle);
         assert!(config.settings.show_pen_button);
         assert!(config.settings.tabs_enabled);
         assert!(!config.settings.tab_limit);
+        assert!(config.settings.hide_ds_store);
+        assert!(config.settings.pdf_thumbnails);
         assert_eq!(
             config.settings.shortcuts.get("app.recentFiles").unwrap(),
             "ctrl+alt+r"
@@ -557,6 +563,7 @@ mod tests {
         assert!(raw.contains("\"vimLeader\""));
         assert!(raw.contains("\"lineNumbers\""));
         assert!(raw.contains("\"wordWrap\""));
+        assert!(raw.contains("\"pdfThumbnails\""));
         assert!(raw.contains("\"settings\""));
         let loaded: Config = serde_json::from_str(&raw).unwrap();
         assert_eq!(loaded.settings.shortcuts.get("tree.down").unwrap(), "shift+j");

@@ -10,6 +10,10 @@ interface Props {
   content: string
   changeTick: number
   initialScrollRatio?: number
+  findOpen: boolean
+  findQuery: string
+  findCaseSensitive: boolean
+  onFindResult: (total: number, index: number) => void
 }
 
 export interface HtmlViewHandle {
@@ -18,6 +22,8 @@ export interface HtmlViewHandle {
   scrollToBottom: () => void
   scrollRatio: () => number
   scrollTop: () => number
+  stepFind: (direction: 1 | -1) => void
+  clearFind: () => void
 }
 
 // The sandbox deliberately omits allow-same-origin: the page gets an opaque
@@ -25,7 +31,17 @@ export interface HtmlViewHandle {
 // the app. Relative CSS and classic scripts still load through the base tag.
 // The injected script forwards scroll commands from the app and key events back.
 export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
-  { path, rootApi, content, changeTick, initialScrollRatio = 0 }: Props,
+  {
+    path,
+    rootApi,
+    content,
+    changeTick,
+    initialScrollRatio = 0,
+    findOpen,
+    findQuery,
+    findCaseSensitive,
+    onFindResult,
+  }: Props,
   ref,
 ) {
   const frameRef = useRef<HTMLIFrameElement>(null)
@@ -34,10 +50,22 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
   const [loaded, setLoaded] = useState(false)
   const url = rootApi.htmlUrl(path)
   const srcDoc = useMemo(() => htmlDocument(content, htmlBaseUrl(url)), [content, url])
+  const onFindResultRef = useRef(onFindResult)
+  onFindResultRef.current = onFindResult
+  const findStateRef = useRef({ open: findOpen, query: findQuery, caseSensitive: findCaseSensitive })
+  findStateRef.current = { open: findOpen, query: findQuery, caseSensitive: findCaseSensitive }
 
   const post = (message: Record<string, unknown>) => {
     frameRef.current?.contentWindow?.postMessage({ source: 'mdlite', ...message }, '*')
   }
+
+  useEffect(() => {
+    if (!findOpen) {
+      post({ type: 'find-clear' })
+      return
+    }
+    post({ type: 'find', query: findQuery, caseSensitive: findCaseSensitive })
+  }, [findOpen, findQuery, findCaseSensitive])
 
   useImperativeHandle(ref, () => ({
     scrollBy: (delta) => post({ type: 'by', top: delta }),
@@ -45,15 +73,36 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
     scrollToBottom: () => post({ type: 'bottom' }),
     scrollRatio: () => ratioRef.current,
     scrollTop: () => scrollTopRef.current,
+    stepFind: (direction) => post({ type: 'find-step', direction }),
+    clearFind: () => post({ type: 'find-clear' }),
   }), [])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return
       const data = event.data as
-        | (HtmlKeyMessage & { source?: string; type?: string; ratio?: unknown; top?: unknown })
+        | (HtmlKeyMessage & {
+            source?: string
+            type?: string
+            ratio?: unknown
+            top?: unknown
+            total?: unknown
+            index?: unknown
+          })
         | null
       if (!data || data.source !== 'mdlite-html') return
+      if (data.type === 'find-result') {
+        const total =
+          typeof data.total === 'number' && Number.isFinite(data.total)
+            ? Math.max(0, data.total)
+            : 0
+        const index =
+          typeof data.index === 'number' && Number.isFinite(data.index)
+            ? Math.max(0, data.index)
+            : 0
+        onFindResultRef.current(total, index)
+        return
+      }
       if (data.type === 'scroll') {
         if (typeof data.ratio === 'number' && Number.isFinite(data.ratio)) {
           ratioRef.current = data.ratio
@@ -90,7 +139,12 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
           ratioRef.current = initialScrollRatio
           scrollTopRef.current = 0
           post({ type: 'restore', ratio: initialScrollRatio })
-          frameRef.current?.focus()
+          const find = findStateRef.current
+          if (find.open) {
+            post({ type: 'find', query: find.query, caseSensitive: find.caseSensitive })
+          } else {
+            frameRef.current?.focus()
+          }
         }}
       />
     </div>

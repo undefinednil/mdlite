@@ -112,6 +112,18 @@ test('html extensions are editable and render as HTML', () => {
   assert.equal(formatKind('page.html'), 'HTML')
 })
 
+test('pdfs are read-only and render in the PDF view', () => {
+  const type = fileType(path('pdf'))
+  assert.equal(type.kind, 'pdf')
+  assert.equal(type.group, 'other')
+  assert.equal(type.editable, false)
+  assert.equal(type.droppable, false)
+  assert.equal(type.media, false)
+  assert.equal(type.icon, 'picture_as_pdf')
+  assert.equal(type.iconTone, 'tone-pdf')
+  assert.equal(formatKind('doc.pdf'), 'PDF')
+})
+
 test('language names come from the same table', () => {
   const languages: Record<string, string> = {
     rs: 'rust',
@@ -180,6 +192,7 @@ test('drop predicate accepts every text extension the editor opens', () => {
   assert.equal(fileType('no-extension').droppable, true)
   assert.equal(fileType('photo.png').droppable, false)
   assert.equal(fileType('archive.xyz').droppable, false)
+  assert.equal(fileType('doc.pdf').droppable, false)
 })
 
 test('icons and tones follow the table and folders stay folders', () => {
@@ -193,6 +206,7 @@ test('icons and tones follow the table and folders stay folders', () => {
   assert.equal(iconFor('run.sh', 'file'), 'terminal')
   assert.equal(iconFor('config.yaml', 'file'), 'settings')
   assert.equal(iconFor('main.ts', 'file'), 'code')
+  assert.equal(iconFor('doc.pdf', 'file'), 'picture_as_pdf')
   assert.equal(iconFor('archive.xyz', 'file'), 'draft')
   assert.equal(iconFor('notes', 'file'), 'draft')
   assert.equal(iconFor('folder', 'dir'), 'folder')
@@ -206,6 +220,7 @@ test('icons and tones follow the table and folders stay folders', () => {
   assert.equal(iconTone('drawing.excalidraw', 'file'), 'tone-draw')
   assert.equal(iconTone('drawing.svg', 'file'), 'tone-image')
   assert.equal(iconTone('photo.png', 'file'), 'tone-image')
+  assert.equal(iconTone('doc.pdf', 'file'), 'tone-pdf')
   assert.equal(iconTone('archive.xyz', 'file'), 'tone-default')
   assert.equal(iconTone('folder', 'dir'), 'tone-folder')
 })

@@ -42,7 +42,7 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: 'tree.bottom', label: 'Go to the bottom', hint: 'Jump to the bottom of the tree or the rendered note', scope: 'tree', defaultBinding: 'shift+g' },
   { id: 'tree.newFile', label: 'New file', hint: 'Create a file; end the name with / for a folder', scope: 'tree', defaultBinding: 'a' },
   { id: 'tree.rename', label: 'Rename', hint: 'Rename the row under the cursor', scope: 'tree', defaultBinding: 'r' },
-  { id: 'tree.trash', label: 'Move to trash', hint: 'Move the row, or every marked row, to the trash', scope: 'tree', defaultBinding: 'd' },
+  { id: 'tree.trash', label: 'Move to trash', hint: 'Move the row, or every marked row, to the trash', scope: 'tree', defaultBinding: 'd, delete' },
   { id: 'tree.move', label: 'Move to folder', hint: 'Pick another folder for the row, or every marked row', scope: 'tree', defaultBinding: 'm' },
   { id: 'tree.cut', label: 'Cut', hint: 'Mark the row for moving', scope: 'tree', defaultBinding: 'x' },
   { id: 'tree.copy', label: 'Copy', hint: 'Mark the row for copying', scope: 'tree', defaultBinding: 'y' },
@@ -51,6 +51,33 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
 ]
 
 export const SHORTCUT_BY_ID = new Map(SHORTCUT_COMMANDS.map((command) => [command.id, command]))
+
+/** A command can have two keys, primary and secondary. */
+export const MAX_BINDINGS = 2
+
+/** Split a stored binding into its alternatives, trimmed and capped at two. */
+export function bindingAlternatives(binding: string): string[] {
+  return binding
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, MAX_BINDINGS)
+}
+
+/** The two fixed slots a binding is shown and edited in; a missing slot is empty. */
+export function bindingSlots(binding: string): [string, string] {
+  const parts = bindingAlternatives(binding)
+  return [parts[0] ?? '', parts[1] ?? '']
+}
+
+/** Store slots back into one binding string, dropping empty slots. */
+export function composeBinding(parts: readonly (string | null | undefined)[]): string {
+  return parts
+    .map((part) => part?.trim() ?? '')
+    .filter(Boolean)
+    .slice(0, MAX_BINDINGS)
+    .join(', ')
+}
 
 let recordingShortcut = false
 
@@ -174,8 +201,7 @@ function parseOne(input: string): ParsedBinding | null {
 }
 
 function splitAlternatives(binding: string): ParsedBinding[] {
-  return binding
-    .split(',')
+  return bindingAlternatives(binding)
     .map((part) => parseOne(part))
     .filter((parsed): parsed is ParsedBinding => parsed !== null)
 }

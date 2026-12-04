@@ -27,12 +27,12 @@ pub fn millis(time: std::time::SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
-pub fn build_tree(root: &Path) -> Vec<TreeNode> {
+pub fn build_tree(root: &Path, hide_ds_store: bool) -> Vec<TreeNode> {
     let mut budget = MAX_ENTRIES;
-    read_dir(root, root, &mut budget)
+    read_dir(root, root, &mut budget, hide_ds_store)
 }
 
-fn read_dir(dir: &Path, root: &Path, budget: &mut usize) -> Vec<TreeNode> {
+fn read_dir(dir: &Path, root: &Path, budget: &mut usize, hide_ds_store: bool) -> Vec<TreeNode> {
     let mut nodes: Vec<TreeNode> = Vec::new();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -53,7 +53,7 @@ fn read_dir(dir: &Path, root: &Path, budget: &mut usize) -> Vec<TreeNode> {
         }
 
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if hide_ds_store && name == ".DS_Store" {
             continue;
         }
 
@@ -74,7 +74,7 @@ fn read_dir(dir: &Path, root: &Path, budget: &mut usize) -> Vec<TreeNode> {
 
         if file_type.is_dir() {
             *budget -= 1;
-            let children = read_dir(&path, root, budget);
+            let children = read_dir(&path, root, budget, hide_ds_store);
             let child_mtime = children.iter().map(|child| child.mtime).max().unwrap_or(0);
             nodes.push(TreeNode {
                 name,
@@ -117,21 +117,36 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn walks_directories_and_skips_hidden() {
+    fn walks_directories_and_keeps_dot_entries() {
         let base = std::env::temp_dir().join(format!("mdlite-tree-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(base.join("docs")).unwrap();
         fs::write(base.join("docs/a.md"), "# a").unwrap();
+        fs::create_dir_all(base.join("docs/.drafts")).unwrap();
+        fs::write(base.join("docs/.drafts/b.md"), "# b").unwrap();
         fs::write(base.join(".hidden"), "x").unwrap();
+        fs::write(base.join(".DS_Store"), "x").unwrap();
+        fs::write(base.join("docs/.DS_Store"), "x").unwrap();
         fs::create_dir_all(base.join(".git")).unwrap();
         fs::write(base.join(".git/config"), "x").unwrap();
 
-        let tree = build_tree(&base);
-        assert_eq!(tree.len(), 1);
+        let tree = build_tree(&base, true);
+        assert_eq!(tree.len(), 2);
         assert_eq!(tree[0].name, "docs");
         assert_eq!(tree[0].kind, "dir");
         let children = tree[0].children.as_ref().unwrap();
-        assert_eq!(children.len(), 1);
-        assert_eq!(children[0].path, "docs/a.md");
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0].path, "docs/.drafts");
+        assert_eq!(children[1].path, "docs/a.md");
+        assert_eq!(tree[1].name, ".hidden");
+
+        let shown = build_tree(&base, false);
+        assert!(shown.iter().any(|node| node.name == ".DS_Store"));
+        assert!(shown[0]
+            .children
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|node| node.name == ".DS_Store"));
 
         fs::remove_dir_all(&base).ok();
     }

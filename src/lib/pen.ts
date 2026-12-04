@@ -1,11 +1,12 @@
 export const PEN_STROKE_WIDTH = 3
 export const PEN_ERASER_RADIUS = 8
+export const PEN_SELECT_RADIUS = 6
 export const PEN_DEFAULT_COLOR = '#e11d48'
 export const PEN_HISTORY_LIMIT = 100
 export const PEN_TEXT_SIZE = 16
 export const PEN_TEXT_LINE_HEIGHT = 1.3
 
-export type PenTool = 'pen' | 'eraser' | 'text'
+export type PenTool = 'pen' | 'eraser' | 'text' | 'select'
 
 export interface PenPoint {
   x: number

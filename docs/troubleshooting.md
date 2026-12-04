@@ -75,7 +75,7 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 
 **Fix:**
 
-- Search covers every root shown in the tree with its Search switch on, and skips hidden folders and the app's ignore list.
+- Search covers every root shown in the tree with its Search switch on, and skips the app's ignore list. Dot files are searched.
 - `rg` also respects `.gitignore` and `.ignore` files because `--no-ignore` is not passed. A file ignored there is skipped even when it is inside the root. The built-in fallback uses only the app's ignore list, so results can differ.
 - Search is case-insensitive by default in both substring and regex modes. The regex toggle does not change case handling.
 - The built-in fallback reads files up to 2 MB and skips files that are not valid UTF-8. Install `rg` (ripgrep) for full coverage and speed.
@@ -85,12 +85,12 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 
 ## Folders or files are missing from the tree
 
-**Cause:** The item was trashed, hidden, ignored, a symlink, or past the tree cap.
+**Cause:** The item was trashed, ignored, a symlink, or past the tree cap.
 
 **Fix:**
 
 - Deleted items live in `<root>/.mdlite-trash`. They keep their original name; `-<timestamp>` is appended only when the name is already taken. Use the Trash button in the sidebar to browse, restore or permanently delete them.
-- Names starting with `.` are hidden. These names are also skipped wherever they appear: `.git`, `node_modules`, `.obsidian`, `.trash`, `.cache`, `dist` and `.mdlite-trash`.
+- Dot files and dot folders are shown. Files named `.DS_Store` are hidden by default; turn off Settings → Editor → **Hide .DS_Store** to show them. The build and trash folders are skipped wherever they appear: `.git`, `node_modules`, `.obsidian`, `.trash`, `.cache`, `dist` and `.mdlite-trash`.
 - Symlinks are not followed.
 - The tree stops at 20,000 entries. See [Features: Limits](features.md#limits).
 
@@ -99,6 +99,22 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 **Cause:** The destination path is already taken. Rename, transfer and restore never overwrite.
 
 **Fix:** Choose another name or destination. For a trash entry, open the Trash browser and restore it. If the original path is unknown, Restore asks for a relative path; if that path is taken, enter a different free path.
+
+## A .mdlite import says "target already exists"
+
+**Cause:** The bundle's top-level name is already in the destination folder.
+
+**Fix:** Import into another folder, or rename or move the existing item first. An import never merges or overwrites. A file that is not a zip, or a zip without `mdlite.json`, is refused as "not a .mdlite bundle".
+
+## Find finds nothing in the HTML preview or a PDF
+
+**Cause:** In HTML, the text may be inside a shadow root or a nested iframe, which the find bridge does not enter. In a PDF, the document may be scanned (no text layer), or the phrase may be split across separate text items.
+
+**Fix:** Use the source editor or `⌃G` for HTML text that the preview cannot reach. For a scanned PDF, open it in the system app; the in-app find only searches text the PDF carries.
+
+**Cause:** The file is larger than 200 MB, password protected, or not a valid PDF.
+
+**Fix:** Open the file with the system PDF app instead, or reduce its size. A password-protected PDF cannot be unlocked in the app yet. An invalid file shows an error in the main area.
 
 ## Images or videos in Markdown do not show
 

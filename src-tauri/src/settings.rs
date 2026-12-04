@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{ApiError, ApiResult};
 
 const MAX_BINDING_CHARS: usize = 120;
+const MAX_BINDINGS: usize = 2;
 const MAX_COMMANDS: usize = 200;
 pub const MAX_REMAPS: usize = 200;
 pub const MAX_REMAP_CHARS: usize = 120;
@@ -13,6 +14,8 @@ const MIN_TAB_SIZE: u32 = 1;
 const MAX_TAB_SIZE: u32 = 8;
 const MIN_SIDEBAR_WIDTH: u32 = 230;
 const MAX_SIDEBAR_WIDTH: u32 = 600;
+const MIN_DIAGRAM_HEIGHT: u32 = 20;
+const MAX_DIAGRAM_HEIGHT: u32 = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,8 +45,11 @@ pub struct AppSettings {
     pub word_wrap: bool,
     pub main_width: u32,
     pub sidebar_width: u32,
+    pub diagram_max_height: u32,
     pub show_mode_toggle: bool,
     pub show_pen_button: bool,
+    pub hide_ds_store: bool,
+    pub pdf_thumbnails: bool,
     pub tabs_enabled: bool,
     pub tab_limit: bool,
     pub shortcuts: BTreeMap<String, String>,
@@ -69,8 +75,11 @@ impl Default for AppSettings {
             word_wrap: true,
             main_width: 100,
             sidebar_width: 296,
+            diagram_max_height: 80,
             show_mode_toggle: true,
             show_pen_button: true,
+            hide_ds_store: true,
+            pdf_thumbnails: true,
             tabs_enabled: true,
             tab_limit: false,
             shortcuts: BTreeMap::new(),
@@ -116,6 +125,16 @@ fn has_register_prefix(value: &str) -> bool {
     false
 }
 
+fn clamp_binding(binding: &str) -> String {
+    binding
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .take(MAX_BINDINGS)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn trim_remaps(remaps: Vec<VimRemap>) -> Vec<VimRemap> {
     remaps
         .into_iter()
@@ -147,6 +166,9 @@ impl AppSettings {
         } else {
             self.sidebar_width.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH)
         };
+        self.diagram_max_height = self
+            .diagram_max_height
+            .clamp(MIN_DIAGRAM_HEIGHT, MAX_DIAGRAM_HEIGHT);
         self.tab_size = self.tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE);
         self.indent_width = self.indent_width.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE);
         self.scroll_off = self.scroll_off.clamp(0, 50);
@@ -176,7 +198,7 @@ impl AppSettings {
             if id.is_empty() || id.len() > 80 || binding.len() > MAX_BINDING_CHARS {
                 continue;
             }
-            kept.insert(id, binding.trim().to_string());
+            kept.insert(id, clamp_binding(&binding));
         }
         self.shortcuts = kept;
         self
@@ -191,6 +213,11 @@ impl AppSettings {
         {
             return Err(ApiError::bad_request(
                 "sidebar width must be 0 or between 230 and 600",
+            ));
+        }
+        if !(MIN_DIAGRAM_HEIGHT..=MAX_DIAGRAM_HEIGHT).contains(&self.diagram_max_height) {
+            return Err(ApiError::bad_request(
+                "diagram max height must be between 20 and 100",
             ));
         }
         if !(MIN_TAB_SIZE..=MAX_TAB_SIZE).contains(&self.tab_size) {
@@ -255,7 +282,7 @@ impl AppSettings {
             if binding.len() > MAX_BINDING_CHARS {
                 return Err(ApiError::bad_request("shortcut binding is too long"));
             }
-            *binding = binding.trim().to_string();
+            *binding = clamp_binding(binding);
         }
         Ok(self)
     }
@@ -284,8 +311,11 @@ mod tests {
         assert!(settings.word_wrap);
         assert_eq!(settings.main_width, 100);
         assert_eq!(settings.sidebar_width, 296);
+        assert_eq!(settings.diagram_max_height, 80);
         assert!(settings.show_mode_toggle);
         assert!(settings.show_pen_button);
+        assert!(settings.hide_ds_store);
+        assert!(settings.pdf_thumbnails);
         assert!(settings.vim_remaps.is_empty());
         assert!(settings.shortcuts.is_empty());
     }
@@ -295,12 +325,14 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.main_width = 200;
         settings.sidebar_width = 999;
+        settings.diagram_max_height = 500;
         settings.tab_size = 0;
         settings.indent_width = 99;
         settings.scroll_off = 999;
         let repaired = settings.repair();
         assert_eq!(repaired.main_width, 100);
         assert_eq!(repaired.sidebar_width, MAX_SIDEBAR_WIDTH);
+        assert_eq!(repaired.diagram_max_height, MAX_DIAGRAM_HEIGHT);
         assert_eq!(repaired.tab_size, MIN_TAB_SIZE);
         assert_eq!(repaired.indent_width, MAX_TAB_SIZE);
         assert_eq!(repaired.scroll_off, 50);
@@ -324,6 +356,14 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.sidebar_width = 0;
         assert!(settings.sanitize().is_ok());
+
+        let mut settings = AppSettings::default();
+        settings.diagram_max_height = MAX_DIAGRAM_HEIGHT + 1;
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.diagram_max_height = MIN_DIAGRAM_HEIGHT - 1;
+        assert!(settings.sanitize().is_err());
     }
 
     #[test]
@@ -435,5 +475,28 @@ mod tests {
             .collect();
         let repaired = settings.repair();
         assert_eq!(repaired.vim_remaps.len(), MAX_REMAPS);
+    }
+
+    #[test]
+    fn keeps_at_most_two_shortcut_bindings() {
+        let mut settings = AppSettings::default();
+        settings
+            .shortcuts
+            .insert("tree.trash".into(), "d, delete, x".into());
+        let repaired = settings.repair();
+        assert_eq!(
+            repaired.shortcuts.get("tree.trash").map(String::as_str),
+            Some("d, delete")
+        );
+
+        let mut settings = AppSettings::default();
+        settings
+            .shortcuts
+            .insert("app.find".into(), " ctrl+f , , f1 ".into());
+        let saved = settings.sanitize().unwrap();
+        assert_eq!(
+            saved.shortcuts.get("app.find").map(String::as_str),
+            Some("ctrl+f, f1")
+        );
     }
 }

@@ -29,6 +29,13 @@ test('a fragment without a doctype or body still gets the base and the script', 
   assert.ok(doc.includes('applyZoom'))
 })
 
+test('the preview script carries the find bridge', () => {
+  const doc = htmlDocument('<p>hi</p>', 'asset://localhost//root/')
+  assert.ok(doc.includes('find-result'))
+  assert.ok(doc.includes('mdlite-find'))
+  assert.ok(doc.includes("data.type === 'find'"))
+})
+
 test('the base is escaped for the attribute', () => {
   const doc = htmlDocument('<p>hi</p>', 'asset://localhost//a&b/')
   assert.ok(doc.includes('href="asset://localhost//a&amp;b/"'))

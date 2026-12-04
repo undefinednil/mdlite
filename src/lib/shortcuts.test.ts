@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  MAX_BINDINGS,
   SHORTCUT_COMMANDS,
+  bindingAlternatives,
   bindingFromEvent,
+  bindingSlots,
   canonicalKeys,
+  composeBinding,
   defaultBinding,
   conflictsById,
   effectiveBinding,
@@ -72,6 +76,31 @@ test('keeps the original app shortcut defaults', () => {
   assert.equal(defaultBinding('app.focusMain'), 'ctrl+l')
   assert.equal(defaultBinding('app.recentFiles'), 'ctrl+tab')
   assert.equal(defaultBinding('app.recentFilesBack'), 'ctrl+shift+tab')
+  assert.equal(defaultBinding('tree.trash'), 'd, delete')
+})
+
+test('allows at most two keys per command', () => {
+  for (const command of SHORTCUT_COMMANDS) {
+    assert.ok(
+      alternatives(command.defaultBinding).length <= MAX_BINDINGS,
+      `${command.id} has too many default keys`,
+    )
+  }
+  assert.deepEqual(bindingAlternatives('f1, f2, f3'), ['f1', 'f2'])
+  assert.deepEqual(bindingSlots('d'), ['d', ''])
+  assert.deepEqual(bindingSlots('d, delete'), ['d', 'delete'])
+  assert.equal(composeBinding(['d', 'delete']), 'd, delete')
+  assert.equal(composeBinding(['d', '']), 'd')
+  assert.equal(composeBinding(['', 'delete']), 'delete')
+})
+
+test('the trash shortcut answers both d and Delete', () => {
+  withPlatform('Linux x86_64', () => {
+    const shortcuts = {}
+    assert.equal(matchesCommand(shortcuts, 'tree.trash', event({ key: 'd' })), true)
+    assert.equal(matchesCommand(shortcuts, 'tree.trash', event({ key: 'Delete' })), true)
+    assert.equal(isReservedBinding('delete'), false)
+  })
 })
 
 test('matches the platform primary modifier', () => {

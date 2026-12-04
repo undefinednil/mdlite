@@ -1,3 +1,4 @@
+mod bundle;
 mod error;
 mod files;
 mod paths;
@@ -148,7 +149,8 @@ fn tree(state: State<'_, AppState>, root_id: String) -> ApiResult<Vec<TreeNode>>
     if !root.is_dir() {
         return Err(ApiError::bad_request("root folder is not available"));
     }
-    Ok(tree::build_tree(&root))
+    let hide_ds_store = state.settings()?.hide_ds_store;
+    Ok(tree::build_tree(&root, hide_ds_store))
 }
 
 #[tauri::command(async)]
@@ -264,6 +266,7 @@ fn search_grep(
         &query,
         regex.unwrap_or(false),
         case_sensitive.unwrap_or(false),
+        state.settings()?.hide_ds_store,
     )
 }
 
@@ -337,6 +340,52 @@ fn restore_entry(
     files::restore_entry(&root_of(&state, &root_id)?, &from, &to)
 }
 
+#[tauri::command(async)]
+fn bundle_files(
+    state: State<'_, AppState>,
+    root_id: String,
+    path: String,
+) -> ApiResult<Vec<bundle::BundleFile>> {
+    bundle::list_files(
+        &root_of(&state, &root_id)?,
+        &path,
+        state.settings()?.hide_ds_store,
+    )
+}
+
+#[tauri::command(async)]
+fn bundle_export(
+    state: State<'_, AppState>,
+    root_id: String,
+    path: String,
+    target: String,
+    entries: Vec<String>,
+    data: serde_json::Value,
+) -> ApiResult<()> {
+    bundle::export_bundle(
+        &root_of(&state, &root_id)?,
+        &path,
+        &PathBuf::from(target),
+        &entries,
+        data,
+        state.settings()?.hide_ds_store,
+    )
+}
+
+#[tauri::command(async)]
+fn bundle_import(
+    state: State<'_, AppState>,
+    root_id: String,
+    source: String,
+    dir: String,
+) -> ApiResult<bundle::ImportedBundle> {
+    bundle::import_bundle(
+        &root_of(&state, &root_id)?,
+        &PathBuf::from(source),
+        &dir,
+    )
+}
+
 #[tauri::command]
 fn recent_set(state: State<'_, AppState>, items: Vec<RecentFile>) -> ApiResult<RecentResponse> {
     let recent = state.set_recent(items)?;
@@ -390,6 +439,9 @@ pub fn run() {
             trash_list,
             trash_purge,
             restore_entry,
+            bundle_files,
+            bundle_export,
+            bundle_import,
             recent_set,
             settings_get,
             settings_set

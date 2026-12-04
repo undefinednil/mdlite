@@ -4,10 +4,10 @@ export const MAIN_ZOOM_MIN = 0.5
 export const MAIN_ZOOM_MAX = 3
 export const MAIN_ZOOM_STEP = 0.1
 
-// Excalidraw always fills the main area. HTML does so in view mode only; its
-// editor still respects the main width.
+// Excalidraw, HTML in view mode and the PDF viewer always fill the main area.
+// HTML's editor still respects the main width. PDFs own their own zoom.
 export function usesFullMainWidth(kind: FileKind | null, mode: 'view' | 'edit'): boolean {
-  return kind === 'excalidraw' || (kind === 'html' && mode === 'view')
+  return kind === 'excalidraw' || kind === 'pdf' || (kind === 'html' && mode === 'view')
 }
 
 export function clampMainZoom(value: number): number {

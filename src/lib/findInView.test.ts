@@ -16,7 +16,8 @@ for (const [key, value] of Object.entries(globals)) {
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
 }
 
-const { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } = await import('./findInView')
+const { activateFindHit, clearFindHits, findCaseSensitive, markFindHits, textOccurrenceRange } =
+  await import('./findInView')
 
 function root(html: string): HTMLElement {
   const element = document.createElement('div')
@@ -88,4 +89,23 @@ test('the active hit is marked and scrolled into view', () => {
   assert.equal(hits[0]?.classList.contains('find-active'), false)
   assert.equal(hits[1]?.classList.contains('find-active'), true)
   assert.deepEqual(scrolled, [hits[1]])
+})
+
+test('a text range reaches the requested occurrence across nodes', () => {
+  const element = root('<p>alpha beta</p><p>alpha</p>')
+  const first = textOccurrenceRange(element, 'alpha', false, 0)
+  const second = textOccurrenceRange(element, 'alpha', false, 1)
+  assert.equal(first?.toString(), 'alpha')
+  assert.equal(second?.toString(), 'alpha')
+  assert.equal(first?.startContainer.parentElement, element.querySelector('p'))
+  assert.equal(second?.startContainer.parentElement, element.querySelectorAll('p')[1])
+  assert.equal(textOccurrenceRange(element, 'alpha', false, 2), null)
+  assert.equal(textOccurrenceRange(element, 'missing', false, 0), null)
+})
+
+test('a text range respects case sensitivity', () => {
+  const element = root('<p>Alpha alpha</p>')
+  assert.equal(textOccurrenceRange(element, 'alpha', false, 0)?.toString(), 'Alpha')
+  assert.equal(textOccurrenceRange(element, 'alpha', true, 0)?.toString(), 'alpha')
+  assert.equal(textOccurrenceRange(element, '   ', false, 0), null)
 })

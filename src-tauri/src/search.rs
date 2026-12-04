@@ -8,7 +8,7 @@ use regex::RegexBuilder;
 use serde::Serialize;
 
 use crate::error::{ApiError, ApiResult};
-use crate::paths::{is_ignored, relative};
+use crate::paths::{is_skipped, relative};
 
 const MAX_FILES: usize = 120;
 const MAX_PER_FILE: usize = 6;
@@ -55,7 +55,13 @@ fn clamp(text: &str) -> String {
     }
 }
 
-pub fn grep(root: &Path, query: &str, regex: bool, case_sensitive: bool) -> ApiResult<GrepResponse> {
+pub fn grep(
+    root: &Path,
+    query: &str,
+    regex: bool,
+    case_sensitive: bool,
+    hide_ds_store: bool,
+) -> ApiResult<GrepResponse> {
     if query.is_empty() {
         return Ok(empty());
     }
@@ -64,9 +70,9 @@ pub fn grep(root: &Path, query: &str, regex: bool, case_sensitive: bool) -> ApiR
     }
 
     let started = Instant::now();
-    match grep_with_rg(root, query, regex, case_sensitive) {
+    match grep_with_rg(root, query, regex, case_sensitive, hide_ds_store) {
         Ok(result) => Ok(result),
-        Err(_) => grep_fallback(root, query, regex, case_sensitive, started),
+        Err(_) => grep_fallback(root, query, regex, case_sensitive, hide_ds_store, started),
     }
 }
 
@@ -75,6 +81,7 @@ fn grep_with_rg(
     query: &str,
     regex: bool,
     case_sensitive: bool,
+    hide_ds_store: bool,
 ) -> Result<GrepResponse, ApiError> {
     let started = Instant::now();
     let mut args: Vec<String> = vec![
@@ -101,6 +108,10 @@ fn grep_with_rg(
     }
     if !case_sensitive {
         args.push("-i".into());
+    }
+    if hide_ds_store {
+        args.push("--glob".into());
+        args.push("!**/.DS_Store".into());
     }
     args.push("--".into());
     args.push(query.to_string());
@@ -194,6 +205,7 @@ fn grep_fallback(
     query: &str,
     regex: bool,
     case_sensitive: bool,
+    hide_ds_store: bool,
     started: Instant,
 ) -> ApiResult<GrepResponse> {
     let pattern = if regex {
@@ -221,7 +233,7 @@ fn grep_fallback(
         .into_iter()
         .filter_entry(|entry| {
             let rel = relative(root, entry.path());
-            entry.depth() == 0 || !is_ignored(&rel)
+            entry.depth() == 0 || !is_skipped(&rel, hide_ds_store)
         })
         .flatten()
     {
@@ -298,11 +310,17 @@ mod tests {
         fs::create_dir_all(base.join("docs")).unwrap();
         fs::write(base.join("docs/a.md"), "alpha\nmermaid diagram\nbeta\n").unwrap();
         fs::write(base.join("docs/b.md"), "nothing here\n").unwrap();
+        fs::write(base.join("docs/.DS_Store"), "mermaid\n").unwrap();
 
-        let result = grep_fallback(&base, "mermaid", false, false, Instant::now()).unwrap();
-        assert_eq!(result.files.len(), 1);
-        assert_eq!(result.files[0].path, "docs/a.md");
-        assert_eq!(result.files[0].matches[0].line, 2);
+        let hidden =
+            grep_fallback(&base, "mermaid", false, false, true, Instant::now()).unwrap();
+        assert_eq!(hidden.files.len(), 1);
+        assert_eq!(hidden.files[0].path, "docs/a.md");
+        assert_eq!(hidden.files[0].matches[0].line, 2);
+
+        let shown =
+            grep_fallback(&base, "mermaid", false, false, false, Instant::now()).unwrap();
+        assert_eq!(shown.files.len(), 2);
 
         fs::remove_dir_all(&base).ok();
     }

@@ -119,6 +119,22 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     mode = 'view'
     rootApi = api.forRoot(rootId)
 
+    if (fileType(path).kind === 'pdf') {
+      const meta = lookup(path, rootId)
+      document = {
+        rootId,
+        path,
+        content: '',
+        mtime: meta?.mtime ?? 0,
+        size: meta?.size ?? 0,
+        binary: true,
+      }
+      draft = ''
+      status = 'ready'
+      publish()
+      return
+    }
+
     if (fileType(path).media) {
       const meta = lookup(path, rootId)
       document = {

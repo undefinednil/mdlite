@@ -91,8 +91,11 @@ export interface AppSettings {
   wordWrap: boolean
   mainWidth: number
   sidebarWidth: number
+  diagramMaxHeight: number
   showModeToggle: boolean
   showPenButton: boolean
+  hideDsStore: boolean
+  pdfThumbnails: boolean
   tabsEnabled: boolean
   tabLimit: boolean
   shortcuts: Record<string, string>
@@ -111,4 +114,18 @@ export interface TrashEntry {
   deletedAt: number
   kind: NodeType
   size: number
+}
+
+export interface BundleFile {
+  /** Path inside the root, used to read the file and its stored UI data. */
+  path: RelPath
+  /** Path inside the bundle, shown in the export dialog and written into the zip. */
+  rel: string
+  size: number
+}
+
+export interface ImportedBundle {
+  path: RelPath
+  kind: NodeType
+  data: unknown
 }

@@ -194,6 +194,39 @@ export function writeStored<T>(
   return true
 }
 
+/** Read every entry for one file, ordered by index. */
+export function readPathEntries<T>(
+  storage: Storage,
+  kind: StoreKind,
+  rootId: string,
+  path: string,
+): { index: number; value: T }[] {
+  const target = relPath(path)
+  const out: { index: number; value: T }[] = []
+  for (const key of allKeys(storage)) {
+    const parsed = parseKey(key)
+    if (!parsed || parsed.kind !== kind || parsed.rootId !== rootId || parsed.path !== target) {
+      continue
+    }
+    let raw: string | null = null
+    try {
+      raw = storage.getItem(key)
+    } catch {
+      continue
+    }
+    if (raw === null) continue
+    try {
+      const decoded = JSON.parse(raw) as { v?: unknown; value?: unknown }
+      if (decoded?.v !== 1 || !('value' in decoded)) continue
+      out.push({ index: parsed.index, value: decoded.value as T })
+    } catch {
+      continue
+    }
+  }
+  out.sort((a, b) => a.index - b.index)
+  return out
+}
+
 /** Remove every entry for a file, or for everything inside a folder. */
 export function removeStored(
   storage: Storage,

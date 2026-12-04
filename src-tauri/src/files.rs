@@ -189,9 +189,6 @@ fn assert_name(name: &str) -> ApiResult<()> {
     if name.contains('/') || name.contains('\\') {
         return Err(ApiError::bad_request("name cannot contain slashes"));
     }
-    if name.starts_with('.') {
-        return Err(ApiError::bad_request("name cannot start with a dot"));
-    }
     if name.len() > 200 {
         return Err(ApiError::bad_request("name is too long"));
     }

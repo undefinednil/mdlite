@@ -59,3 +59,38 @@ export function activateFindHit(hits: HTMLElement[], index: number) {
   const hit = hits[index]
   if (hit && typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'center' })
 }
+
+/**
+ * The range of one occurrence of a query inside a container, using the same
+ * per-text-node search as the reading view. `ordinal` counts matches across the
+ * container from zero; an occurrence split across nodes is not found.
+ */
+export function textOccurrenceRange(
+  root: Node,
+  query: string,
+  caseSensitive: boolean,
+  ordinal: number,
+): Range | null {
+  const needle = query.trim()
+  if (!needle || ordinal < 0) return null
+  const compare = caseSensitive ? needle : needle.toLowerCase()
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let seen = 0
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    const value = node.nodeValue ?? ''
+    const haystack = caseSensitive ? value : value.toLowerCase()
+    let index = haystack.indexOf(compare)
+    while (index !== -1) {
+      if (seen === ordinal) {
+        const range = document.createRange()
+        range.setStart(node, index)
+        range.setEnd(node, index + compare.length)
+        return range
+      }
+      seen += 1
+      index = haystack.indexOf(compare, index + compare.length)
+    }
+  }
+  return null
+}

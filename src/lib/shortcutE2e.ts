@@ -200,9 +200,16 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
   await rootApi
     .save(relPath('temp/keys/seed.md'), 'seed', 0, 0, contentHash(''), true)
     .catch(() => undefined)
+  const diagram = ['```mermaid', 'graph LR', '  Alpha[node alpha] --> Beta[node beta]', '```', ''].join(
+    '\n',
+  )
+  await rootApi
+    .save(relPath('diagram.md'), diagram, 0, 0, contentHash(''), true)
+    .catch(() => undefined)
   await waitRow('long.md', 5000).catch(() => undefined)
   await waitRow('code.txt', 5000).catch(() => undefined)
   await waitRow('temp', 5000).catch(() => undefined)
+  await waitRow('diagram.md', 5000).catch(() => undefined)
 
   await record('roots.multiple', async () => {
     const roots = [...document.querySelectorAll<HTMLElement>('.tree-row[data-path=""]')]
@@ -544,6 +551,135 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return 'sandboxed srcdoc preview scrolls with j, G and gg'
   })
 
+  await record('html.find', async () => {
+    await openFile('page.html')
+    await waitFor('.html-frame.loaded')
+    const main = document.querySelector<HTMLElement>('.main-body')
+    if (!main) throw new Error('the main area is not rendered')
+    main.focus()
+    press(main, 'f', { ctrlKey: true })
+    const input = await waitFor<HTMLInputElement>('.find-bar-input')
+    setInput(input, 'line 42')
+    let count = ''
+    for (let index = 0; index < 80; index += 1) {
+      count = document.querySelector<HTMLElement>('.find-bar-count')?.textContent ?? ''
+      if (count === '1 / 1') break
+      await wait(50)
+    }
+    if (count !== '1 / 1') throw new Error(`unexpected HTML match count: ${count}`)
+    const frame = document.querySelector<HTMLIFrameElement>('.html-frame')
+    const ratio = () => Number(frame?.dataset.scrollRatio ?? '0')
+    for (let index = 0; index < 40 && ratio() <= 0; index += 1) await wait(50)
+    if (!(ratio() > 0)) {
+      throw new Error(`the preview did not scroll to the match (${frame?.dataset.scrollRatio})`)
+    }
+    press(input, 'Escape')
+    await wait(200)
+    if (document.querySelector('.find-bar')) throw new Error('the find bar did not close')
+    const cleared = await new Promise<boolean>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', onMessage)
+        reject(new Error('the preview did not answer the find state request'))
+      }, 2000)
+      const onMessage = (event: MessageEvent) => {
+        const data = event.data as { source?: string; type?: string; total?: unknown } | null
+        if (!data || data.source !== 'mdlite-html' || data.type !== 'find-state') return
+        clearTimeout(timer)
+        window.removeEventListener('message', onMessage)
+        resolve(Number(data.total) === 0)
+      }
+      window.addEventListener('message', onMessage)
+      frame?.contentWindow?.postMessage({ source: 'mdlite', type: 'find-state' }, '*')
+    })
+    if (!cleared) throw new Error('the preview kept its find highlight')
+    return `rendered HTML search found ${count}, scrolled and cleared`
+  })
+
+  await record('pdf.view', async () => {
+    await openFile('sample.pdf')
+    const view = await waitFor<HTMLElement>('.pdf-view', 8000)
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('the main area is missing')
+    if (!body.classList.contains('full')) {
+      throw new Error('the PDF view should use the full main area width')
+    }
+    const pages = await waitFor<HTMLElement>('.pdf-pages', 8000)
+    const page = await waitFor<HTMLElement>('.pdf-page', 8000)
+    const canvas = await waitFor<HTMLCanvasElement>('.pdf-canvas', 8000)
+    for (let index = 0; index < 100 && canvas.width < 100; index += 1) await wait(50)
+    if (canvas.width < 100) throw new Error(`the PDF canvas stayed ${canvas.width}px wide`)
+    let text = ''
+    for (let index = 0; index < 100; index += 1) {
+      text = page.querySelector<HTMLElement>('.pdf-text-layer')?.textContent ?? ''
+      if (text.includes('Hello PDF')) break
+      await wait(50)
+    }
+    if (!text.includes('Hello PDF')) throw new Error('the PDF text layer is empty')
+    const thumbnails = await waitFor<HTMLElement>('.pdf-thumbs', 4000)
+    const rows = thumbnails.querySelectorAll<HTMLElement>('.pdf-thumb')
+    if (rows.length !== 2) throw new Error(`expected 2 page thumbnails, found ${rows.length}`)
+    for (let index = 0; index < 60 && !thumbnails.querySelector('.pdf-thumb-canvas'); index += 1) {
+      await wait(50)
+    }
+    if (!thumbnails.querySelector('.pdf-thumb-canvas')) {
+      throw new Error('the thumbnails did not render')
+    }
+    const active = () =>
+      document.querySelector('.pdf-thumb.active')?.getAttribute('aria-label') ?? ''
+    if (active() !== 'Page 1') throw new Error(`unexpected active thumbnail: ${active()}`)
+    const before = page.getBoundingClientRect().width
+    const available = pages.clientWidth - 48
+    if (Math.abs(before - available) > 2) {
+      throw new Error(`the PDF page is ${Math.round(before)}px in a ${available}px column`)
+    }
+    rows[1]?.click()
+    for (let index = 0; index < 40 && active() !== 'Page 2'; index += 1) await wait(50)
+    if (active() !== 'Page 2') throw new Error(`clicking a thumbnail left ${active()} active`)
+    if (!(body.scrollTop > 100)) throw new Error('clicking a thumbnail did not scroll the PDF')
+    const railTop = thumbnails.getBoundingClientRect().top
+    const bodyTop = body.getBoundingClientRect().top
+    if (Math.abs(railTop - bodyTop) > 2) {
+      throw new Error(`the thumbnail rail did not stay pinned: ${railTop} vs ${bodyTop}`)
+    }
+    if (Math.abs(thumbnails.clientHeight - body.clientHeight) > 1) {
+      throw new Error('the thumbnail rail does not match the main area height')
+    }
+    press(view, '=', { ctrlKey: true })
+    await wait(300)
+    const after = page.getBoundingClientRect().width
+    if (!(after > before + 1)) throw new Error(`PDF zoom did not grow the page: ${before} -> ${after}`)
+    press(view, '0', { ctrlKey: true })
+    await wait(200)
+    return `PDF filled the width with ${rows.length} thumbnails, jumped to page 2 and zoomed`
+  })
+
+  await record('pdf.find', async () => {
+    await openFile('sample.pdf')
+    await waitFor('.pdf-page', 8000)
+    const view = document.querySelector<HTMLElement>('.pdf-view')
+    if (!view) throw new Error('the PDF view is missing')
+    view.focus()
+    press(view, 'f', { ctrlKey: true })
+    const input = await waitFor<HTMLInputElement>('.find-bar-input')
+    setInput(input, 'Hello')
+    let count = ''
+    for (let index = 0; index < 80; index += 1) {
+      count = document.querySelector<HTMLElement>('.find-bar-count')?.textContent ?? ''
+      if (count === '1 / 1') break
+      await wait(50)
+    }
+    if (count !== '1 / 1') throw new Error(`unexpected PDF match count: ${count}`)
+    const highlighted = () => document.querySelector('.pdf-find-hit') !== null
+    for (let index = 0; index < 80 && !highlighted(); index += 1) await wait(50)
+    if (!highlighted()) throw new Error('the PDF match was not highlighted')
+    if (document.activeElement !== input) throw new Error('the PDF search lost focus')
+    press(input, 'Escape')
+    await wait(300)
+    if (highlighted()) throw new Error('the PDF highlight was not cleared')
+    if (document.querySelector('.find-bar')) throw new Error('the find bar did not close')
+    return 'PDF text search highlighted the match, kept focus and cleared on close'
+  })
+
   await record('pen.editorZoom', async () => {
     await openFile('code.txt')
     const body = document.querySelector<HTMLElement>('.main-body')
@@ -792,6 +928,172 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(body, 'W', { ctrlKey: true, shiftKey: true })
     await waitGone('.pen-layer.active')
     return 'text grows, has no background and commits on an outside click'
+  })
+
+  await record('pen.select', async () => {
+    await openFile('long.md')
+    await ensureViewMode()
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('main body is missing')
+    body.focus()
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitFor('.pen-layer.active')
+    const canvas = await waitFor<HTMLCanvasElement>('.pen-canvas')
+    canvas.setPointerCapture = () => {}
+    canvas.hasPointerCapture = () => false
+    canvas.releasePointerCapture = () => {}
+    const rect = canvas.getBoundingClientRect()
+    const pointer = (type: string, x: number, y: number, pointerId: number) => {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      )
+    }
+    const draw = (y: number, pointerId: number) => {
+      pointer('pointerdown', rect.left + 180, y, pointerId)
+      pointer('pointermove', rect.left + 340, y, pointerId)
+      pointer('pointerup', rect.left + 340, y, pointerId)
+    }
+    draw(rect.top + 180, 1)
+    draw(rect.top + 320, 2)
+    await wait(600)
+    const stored = () => {
+      const raw = localStorage.getItem('mdlite:v1:overlay:root-a:long.md')
+      return raw ? JSON.parse(raw)?.value : null
+    }
+    const before = stored()
+    if (before?.strokes?.length !== 2) throw new Error('the two strokes were not stored')
+    const firstBefore = before.strokes[0].points[0]
+    const secondBefore = before.strokes[1].points[0]
+
+    const selectButton = document.querySelector<HTMLButtonElement>(
+      '.pen-toolbar [aria-label="Select"]',
+    )
+    if (!selectButton) throw new Error('the select tool is missing')
+    selectButton.click()
+    await wait(80)
+
+    pointer('pointerdown', rect.left + 140, rect.top + 140, 3)
+    pointer('pointermove', rect.left + 380, rect.top + 230, 3)
+    pointer('pointerup', rect.left + 380, rect.top + 230, 3)
+    await wait(100)
+
+    pointer('pointerdown', rect.left + 220, rect.top + 180, 4)
+    pointer('pointermove', rect.left + 250, rect.top + 210, 4)
+    pointer('pointerup', rect.left + 250, rect.top + 210, 4)
+    await wait(600)
+
+    const after = stored()
+    if (after?.strokes?.length !== 2) throw new Error('the strokes disappeared after the move')
+    const firstAfter = after.strokes[0].points[0]
+    const secondAfter = after.strokes[1].points[0]
+    if (
+      Math.abs(firstAfter.x - firstBefore.x - 30) > 1 ||
+      Math.abs(firstAfter.y - firstBefore.y - 30) > 1
+    ) {
+      throw new Error(
+        `the selected stroke did not move: ${JSON.stringify(firstBefore)} -> ${JSON.stringify(firstAfter)}`,
+      )
+    }
+    if (secondAfter.x !== secondBefore.x || secondAfter.y !== secondBefore.y) {
+      throw new Error('an unselected stroke moved')
+    }
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitGone('.pen-layer.active')
+    return 'box selection moved one stroke and left the other in place'
+  })
+
+  await record('mermaid.pan', async () => {
+    await openFile('diagram.md')
+    const host = await waitFor<HTMLElement>('.mermaid', 15000)
+    try {
+      await waitFor('.mermaid svg', 15000)
+    } catch {
+      throw new Error(`the diagram did not render: ${host.className} ${(host.textContent ?? '').slice(0, 120)}`)
+    }
+    const zoomIn = await waitFor<HTMLButtonElement>('[aria-label="Zoom in"]', 15000)
+    if (!zoomIn.closest('.mermaid-block')?.contains(host)) {
+      throw new Error('the zoom control belongs to another diagram')
+    }
+    const svg = host.querySelector('svg')
+    if (!svg) throw new Error('the diagram has no svg')
+    const native = Number((svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/)[2])
+    const zoomValue = host.parentElement?.querySelector('.mermaid-zoom-value')?.textContent
+    if (zoomValue !== '100%') throw new Error(`the diagram started at ${zoomValue}`)
+    if (Number.isFinite(native) && native > 0 && Math.abs(parseFloat(svg.style.width) - native) > 1) {
+      throw new Error(`100% is not the native size: ${svg.style.width} for a ${native}px viewBox`)
+    }
+    const cap = Number.parseFloat(
+      getComputedStyle(document.querySelector('.app') ?? document.documentElement).getPropertyValue(
+        '--diagram-max-height',
+      ),
+    )
+    const capHeight = (Number.isFinite(cap) ? cap : 80) / 100 * window.innerHeight
+    const cursor = host.querySelector('foreignObject, svg text')
+    const cursorStyle = cursor ? getComputedStyle(cursor).cursor : 'text'
+    if (cursorStyle !== 'text' && cursorStyle !== 'auto') {
+      throw new Error(`diagram labels do not show a select cursor: ${cursorStyle}`)
+    }
+    for (let index = 0; index < 12 && host.scrollWidth <= host.clientWidth; index += 1) {
+      zoomIn.click()
+      await wait(30)
+    }
+    if (host.scrollWidth <= host.clientWidth) {
+      throw new Error(`the diagram does not overflow: ${host.scrollWidth} <= ${host.clientWidth}`)
+    }
+    if (host.getBoundingClientRect().height > capHeight + 1) {
+      throw new Error(
+        `the diagram box is taller than its cap: ${host.getBoundingClientRect().height} > ${capHeight}`,
+      )
+    }
+    host.setPointerCapture = () => {}
+    host.hasPointerCapture = () => false
+    host.releasePointerCapture = () => {}
+    const shape = host.querySelector('rect, path')
+    if (!shape) throw new Error('the diagram has no shape to grab')
+    const pointer = (type: string, target: Element, x: number, y: number) => {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      )
+    }
+    window.getSelection()?.removeAllRanges()
+    const box = host.getBoundingClientRect()
+    const x = box.left + 40
+    const y = box.top + 40
+    const before = host.scrollLeft
+    pointer('pointerdown', shape, x, y)
+    pointer('pointermove', shape, x - 90, y)
+    const moved = host.scrollLeft
+    pointer('pointerup', shape, x - 90, y)
+    if (moved <= before) throw new Error(`dragging did not pan the diagram: ${before} -> ${moved}`)
+    const label = host.querySelector('text, tspan, foreignObject')
+    if (label) {
+      const start = host.scrollLeft
+      pointer('pointerdown', label, x, y)
+      pointer('pointermove', label, x - 90, y)
+      pointer('pointerup', label, x - 90, y)
+      if (host.scrollLeft !== start) {
+        throw new Error('dragging a label panned the diagram instead of selecting text')
+      }
+    }
+    return `diagram panned ${before} -> ${moved} at its native ${native}px size and kept label drags for selection`
   })
 
   await record('editor.halfPageDown', async () => {

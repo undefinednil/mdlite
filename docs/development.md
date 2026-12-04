@@ -113,8 +113,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `keyboard.test.ts` covers the app-level shortcut guard.
 - `editorKeys.test.ts` covers editor key handling with `jsdom`.
 - `editorTheme.test.ts` covers the focused-editor outline with `jsdom`.
-- `findInView.test.ts` covers reading-view find marking, clearing and the active match.
+- `findInView.test.ts` covers reading-view find marking, clearing, the active match and the text range lookup used by the PDF find.
 - `mainZoom.test.ts` covers the main-area zoom steps, wheel, centred page layout and the zoom anchor.
+- `pdf.test.ts` covers the PDF fit scale and page display sizes.
+- `pdfSearch.test.ts` covers PDF text matching, page numbers and the match limit.
+- `penSelect.test.ts` covers stroke bounds, marquee intersection, click hits and moving a selection.
 - `cycle.test.ts` covers the recent-file menu keys: the configured next/previous bindings step, Ctrl+N/Ctrl+P step the open menu, Enter opens and Escape cancels.
 - `inputKeys.test.ts` covers the Ctrl+U clear-input key and which text controls it applies to.
 - `sidebar.test.ts` covers the sidebar width clamp and the 0-hidden state.
@@ -151,7 +154,7 @@ This catches target-specific code errors but does not produce an installer. Buil
 
 ## Self-test
 
-The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, tabs switching and closing, the pen shortcut and persistence, editor pen zoom, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
+The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, tabs switching and closing, the pen shortcut and persistence, editor pen zoom, Mermaid diagram zoom and drag-pan, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
 
 The manual steps remain useful when you want to inspect the full report:
 

@@ -134,6 +134,26 @@ test('opens a binary response as the same document shape with lookup metadata', 
   assert.equal(state.dirty, false)
 })
 
+test('opens a PDF from the tree without reading it as text', async () => {
+  const api = createFakeApi({
+    files: { 'docs/guide.pdf': 'not a real pdf' },
+    binaryFiles: ['docs/guide.pdf'],
+  })
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({ 'docs/guide.pdf': { mtime: 21, size: 14 } }),
+  })
+
+  await session.open(relPath('docs/guide.pdf'))
+  const state = session.getSnapshot()
+
+  assert.equal(state.status, 'ready')
+  assert.equal(state.document?.binary, true)
+  assert.equal(state.document?.size, 14)
+  assert.deepEqual(api.reads, [])
+})
+
 test('derives dirty once from the document and the draft', async () => {
   const api = createFakeApi({ files: { 'notes/a.md': '# hi' } })
   const session = createSession({

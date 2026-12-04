@@ -3,8 +3,10 @@ import { listen as listenTauri } from '@tauri-apps/api/event'
 import type {
   AbsPath,
   AppSettings,
+  BundleFile,
   FileDoc,
   GrepResponse,
+  ImportedBundle,
   InfoResponse,
   RelPath,
   RootEntry,
@@ -128,6 +130,9 @@ export interface RootApi {
   trashList(): Promise<TrashEntry[]>
   purgeTrash(path: RelPath): Promise<void>
   restore(from: RelPath, to: RelPath): Promise<{ path: RelPath }>
+  bundleFiles(path: RelPath): Promise<BundleFile[]>
+  exportBundle(path: RelPath, target: AbsPath, entries: RelPath[], data: unknown): Promise<void>
+  importBundle(source: AbsPath, dir: RelPath): Promise<ImportedBundle>
 }
 
 export interface Api {
@@ -267,6 +272,17 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
       restore: (from: RelPath, to: RelPath) =>
         call<string>('restore_entry', { rootId, from, to }).then((next) => ({
           path: relPath(next),
+        })),
+      bundleFiles: (path: RelPath) =>
+        call<BundleFile[]>('bundle_files', { rootId, path }).then((files) =>
+          files.map((file) => ({ ...file, path: relPath(file.path) })),
+        ),
+      exportBundle: (path: RelPath, target: AbsPath, entries: RelPath[], data: unknown) =>
+        call<void>('bundle_export', { rootId, path, target, entries, data }),
+      importBundle: (source: AbsPath, dir: RelPath) =>
+        call<ImportedBundle>('bundle_import', { rootId, source, dir }).then((result) => ({
+          ...result,
+          path: relPath(result.path),
         })),
     }
   }
