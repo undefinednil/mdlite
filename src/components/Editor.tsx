@@ -263,6 +263,7 @@ export function Editor({
             view.dispatch({
               changes: { from: head, insert: text },
               selection: { anchor: head + text.length },
+              userEvent: 'input.paste',
             })
           })
           return true
@@ -278,6 +279,7 @@ export function Editor({
             view.dispatch({
               changes: { from: position, insert: text },
               selection: { anchor: position + text.length },
+              userEvent: 'input.paste',
             })
           })
           return true
@@ -309,6 +311,7 @@ export function Editor({
         view.dispatch({
           changes: { from: head, insert: text },
           selection: { anchor: head + text.length },
+          userEvent: 'input.insert',
         })
         view.focus()
       }
@@ -360,7 +363,10 @@ export function Editor({
     if (!view) return
     const current = view.state.doc.toString()
     if (value === current) return
-    view.dispatch({ changes: { from: 0, to: current.length, insert: value } })
+    view.dispatch({
+      changes: { from: 0, to: current.length, insert: value },
+      userEvent: 'input.sync',
+    })
   }, [value])
 
   return (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { RelPath } from '../../shared/types'
 import { api, type RootApi } from '../api'
-import { enhance, renderMarkdown } from '../lib/markdown'
+import { enhance, closeMaximizedDiagram, renderMarkdown } from '../lib/markdown'
 import { relPath } from '../lib/paths'
 
 interface Props {
@@ -16,6 +16,10 @@ interface Props {
 export function MarkdownView({ content, path, rootApi, query, onNavigate, onSourceChange }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => renderMarkdown(content), [content])
+
+  useEffect(() => {
+    return () => closeMaximizedDiagram()
+  }, [html, path])
 
   useEffect(() => {
     const root = ref.current

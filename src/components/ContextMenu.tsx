@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -101,7 +102,7 @@ export function ContextMenu({ x, y, items, onSelect, onDismiss }: Props) {
       ref={menuRef}
       className="context-menu"
       role="menu"
-      aria-label="File actions"
+      aria-label={t('File actions')}
       style={{ left: position.x, top: position.y }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={onMenuKeyDown}

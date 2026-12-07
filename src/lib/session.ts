@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { FileDoc, RelPath } from '../../shared/types'
 import { normalizeApiError, type Api, type RootApi } from '../api'
 import type { SaveChoice } from './dialogs'
@@ -306,7 +307,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     if (saving) await saving.catch(() => undefined)
     const current = document
     if (!current || !dirtyNow()) return true
-    const choice = await dialogs.askSave(`Save changes to ${baseName(current.path)}?`)
+    const choice = await dialogs.askSave(t('Save changes to {name}?', { name: baseName(current.path) }))
     if (choice === 'cancel') return false
     if (choice === 'discard') {
       await discard()

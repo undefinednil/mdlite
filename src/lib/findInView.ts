@@ -57,7 +57,18 @@ export function markFindHits(root: HTMLElement, query: string, caseSensitive = f
 export function activateFindHit(hits: HTMLElement[], index: number) {
   hits.forEach((hit, position) => hit.classList.toggle('find-active', position === index))
   const hit = hits[index]
-  if (hit && typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'center' })
+  if (!hit) return
+  const scroller =
+    hit.closest<HTMLElement>('.main-body') ?? hit.closest<HTMLElement>('.cm-scroller')
+  if (!scroller) {
+    if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'center' })
+    return
+  }
+  const view = scroller.getBoundingClientRect()
+  const rect = hit.getBoundingClientRect()
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+  const target = scroller.scrollTop + rect.top - view.top - scroller.clientHeight / 2 + rect.height / 2
+  scroller.scrollTop = Math.max(0, Math.min(max, target))
 }
 
 /**

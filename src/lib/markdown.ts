@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import DOMPurify from 'dompurify'
 import MarkdownIt from 'markdown-it'
 import type { Highlighter } from 'shiki'
@@ -196,6 +197,74 @@ function zoomButton(icon: string, label: string, onClick: () => void): HTMLButto
   return button
 }
 
+interface MaximizedDiagram {
+  block: HTMLElement
+  placeholder: Comment
+  overlay: HTMLElement
+  toggle: HTMLButtonElement
+  glyph: HTMLElement
+  onKeyDown: (event: KeyboardEvent) => void
+}
+
+let maximized: MaximizedDiagram | null = null
+
+function setMaximizeState(
+  toggle: HTMLButtonElement,
+  glyph: HTMLElement,
+  isMaximized: boolean,
+): void {
+  const label = isMaximized ? t('Minimize diagram') : t('Maximize diagram')
+  toggle.title = label
+  toggle.setAttribute('aria-label', label)
+  toggle.setAttribute('aria-pressed', String(isMaximized))
+  glyph.textContent = isMaximized ? 'fullscreen_exit' : 'fullscreen'
+}
+
+/** Close a diagram that fills the main area and put it back in the note. */
+export function closeMaximizedDiagram(): void {
+  const current = maximized
+  if (!current) return
+  maximized = null
+  document.removeEventListener('keydown', current.onKeyDown, true)
+  current.overlay.remove()
+  if (current.placeholder.parentNode) {
+    current.placeholder.replaceWith(current.block)
+    current.toggle.focus({ preventScroll: true })
+  }
+  setMaximizeState(current.toggle, current.glyph, false)
+}
+
+function maximizeDiagram(
+  block: HTMLElement,
+  toggle: HTMLButtonElement,
+  glyph: HTMLElement,
+): void {
+  const main = document.querySelector<HTMLElement>('.main')
+  if (!main) return
+  closeMaximizedDiagram()
+  const overlay = document.createElement('div')
+  overlay.className = 'diagram-max'
+  overlay.tabIndex = -1
+  overlay.setAttribute('role', 'region')
+  overlay.setAttribute('aria-label', t('Maximized diagram'))
+  const placeholder = document.createComment('mermaid-max')
+  block.replaceWith(placeholder)
+  overlay.appendChild(block)
+  main.appendChild(overlay)
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    // A dialog closes first; the pen closes before the diagram.
+    if (document.querySelector('.overlay, .pen-layer.active')) return
+    event.preventDefault()
+    event.stopPropagation()
+    closeMaximizedDiagram()
+  }
+  document.addEventListener('keydown', onKeyDown, true)
+  maximized = { block, placeholder, overlay, toggle, glyph, onKeyDown }
+  setMaximizeState(toggle, glyph, true)
+  overlay.focus()
+}
+
 export function attachMermaidZoom(host: HTMLElement) {
   const svg = host.querySelector('svg')
   if (!svg) return
@@ -210,13 +279,13 @@ export function attachMermaidZoom(host: HTMLElement) {
   const controls = document.createElement('div')
   controls.className = 'mermaid-zoom'
   controls.setAttribute('role', 'group')
-  controls.setAttribute('aria-label', 'Diagram zoom')
+  controls.setAttribute('aria-label', t('Diagram controls'))
 
   const value = document.createElement('button')
   value.type = 'button'
   value.className = 'mermaid-zoom-value'
-  value.title = 'Reset zoom to 100%'
-  value.setAttribute('aria-label', 'Reset zoom to 100%')
+  value.title = t('Reset zoom to 100%')
+  value.setAttribute('aria-label', t('Reset zoom to 100%'))
 
   let zoom = 1
 
@@ -232,10 +301,20 @@ export function attachMermaidZoom(host: HTMLElement) {
   }
 
   controls.append(
-    zoomButton('remove', 'Zoom out', () => setZoom(zoom - MERMAID_ZOOM_STEP)),
+    zoomButton('remove', t('Zoom out'), () => setZoom(zoom - MERMAID_ZOOM_STEP)),
     value,
-    zoomButton('add', 'Zoom in', () => setZoom(zoom + MERMAID_ZOOM_STEP)),
+    zoomButton('add', t('Zoom in'), () => setZoom(zoom + MERMAID_ZOOM_STEP)),
   )
+  const toggle = zoomButton('fullscreen', t('Maximize diagram'), () => {
+    if (maximized?.toggle === toggle) {
+      closeMaximizedDiagram()
+      return
+    }
+    const glyph = toggle.querySelector<HTMLElement>('.material-symbols-rounded')
+    if (glyph) maximizeDiagram(block, toggle, glyph)
+  })
+  toggle.setAttribute('aria-pressed', 'false')
+  controls.appendChild(toggle)
   value.addEventListener('click', () => setZoom(1))
   block.appendChild(controls)
   apply()
@@ -416,10 +495,10 @@ function attachImageResize(root: HTMLElement, source: string, onSourceChange?: (
 
     const handle = document.createElement('span')
     handle.className = 'img-handle'
-    handle.title = 'Drag to resize'
+    handle.title = t('Drag to resize')
     handle.tabIndex = 0
     handle.setAttribute('role', 'slider')
-    handle.setAttribute('aria-label', 'Resize image')
+    handle.setAttribute('aria-label', t('Resize image'))
     wrapper.appendChild(handle)
 
     handle.addEventListener('keydown', (event) => {
@@ -519,7 +598,7 @@ function attachTableResize(root: HTMLElement, rootId: string, filePath: RelPath)
       handle.className = 'col-resize'
       handle.tabIndex = 0
       handle.setAttribute('role', 'separator')
-      handle.setAttribute('aria-label', 'Resize column')
+      handle.setAttribute('aria-label', t('Resize column'))
       cell.appendChild(handle)
 
       handle.addEventListener('keydown', (event) => {

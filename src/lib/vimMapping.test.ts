@@ -7,6 +7,8 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBe
 const window = dom.window as unknown as Window & typeof globalThis
 Object.defineProperty(window.navigator, 'platform', { configurable: true, value: 'MacIntel' })
 
+const clipboardState = { text: '' }
+
 const rect = {
   x: 0,
   y: 0,
@@ -66,6 +68,8 @@ type EditorViewType = import('@codemirror/view').EditorView
 
 const { EditorState } = await import('@codemirror/state')
 const { EditorView } = await import('@codemirror/view')
+const { history } = await import('@codemirror/commands')
+const { resetClipboard, setClipboardPort, setClipboardPlatform, setClipboardRetryDelays } = await import('./clipboard')
 const { applyVimSettings } = await import('./vim')
 const { editorKeyExtensions } = await import('./editorKeys')
 const { compileRemaps } = await import('./vimKeys')
@@ -86,9 +90,8 @@ function settings(mappings: VimMapping[]): VimSettings {
     number: true,
     relativeNumber: false,
     scrolloff: 0,
-    yankTarget: 'unnamed',
-    deleteTarget: 'unnamed',
-    pasteSource: 'unnamed',
+    deleteToBlackhole: true,
+    useSystemClipboard: false,
     keepVisualSelection: false,
   }
 }
@@ -97,18 +100,39 @@ function mapping(lhs: string, rhs: string): VimMapping {
   return { lhs, rhs, recursive: false }
 }
 
-function open(mappings: VimMapping[]): EditorViewType {
-  applyVimSettings(settings(mappings), true)
+let clipboardReads = 0
+setClipboardPort({
+  readText: async () => {
+    clipboardReads += 1
+    return clipboardState.text
+  },
+  writeText: async (text: string) => {
+    clipboardState.text = text.replace(/\r\n/g, '\n')
+  },
+  writeHtml: async (_html: string, text: string) => {
+    clipboardState.text = text.replace(/\r\n/g, '\n')
+  },
+})
+
+function open(mappings: VimMapping[], policy: Partial<VimSettings> = {}): EditorViewType {
+  resetClipboard()
+  setClipboardPlatform('macos')
+  setClipboardRetryDelays([])
+  clipboardReads = 0
+  applyVimSettings({ ...settings(mappings), ...policy }, true)
   return new EditorView({
     state: EditorState.create({
       doc: 'alpha\nbeta\ngamma',
-      extensions: editorKeyExtensions({
+      extensions: [
+        history(),
+        editorKeyExtensions({
         getIndent: () => '\t',
         vimEnabled: true,
         getShortcuts: () => ({}),
         getMappings: () => mappings,
         getDocKey: () => '',
-      }),
+        }),
+      ],
     }),
     parent: document.body,
   })
@@ -172,5 +196,79 @@ test('a leader without a matching follow-up keeps the default command', () => {
   press(view, ' ')
   press(view, 'x')
   assert.equal(view.state.doc.toString(), 'apha\nbeta\ngamma')
+  close(view)
+})
+
+test('a remap can use a register prefix on its right side', async () => {
+  clipboardState.text = ''
+  const view = open(
+    compileRemaps([{ mode: 'normal', lhs: '<leader>d', rhs: '\"+dd' }], 'Space'),
+    { deleteToBlackhole: true, useSystemClipboard: false },
+  )
+  press(view, ' ')
+  press(view, 'd')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(view.state.doc.toString(), 'beta\ngamma')
+  assert.equal(clipboardState.text, 'alpha\n')
+  close(view)
+})
+
+test('a plain leader-d remap copies the deleted line when the black hole is off', async () => {
+  clipboardState.text = ''
+  const view = open(compileRemaps([{ mode: 'normal', lhs: '<leader>d', rhs: 'dd' }], 'Space'), {
+    deleteToBlackhole: false,
+    useSystemClipboard: true,
+  })
+  press(view, ' ')
+  press(view, 'd')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(view.state.doc.toString(), 'beta\ngamma')
+  assert.equal(clipboardState.text, 'alpha\n')
+  close(view)
+})
+
+test('a leader chord slower than the old 600ms still runs', async () => {
+  const view = open([mapping('<Space>d', 'dd')])
+  press(view, ' ')
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  press(view, 'd')
+  assert.equal(view.state.doc.toString(), 'beta\ngamma')
+  close(view)
+})
+
+test('+ paste is synchronous and makes its own undo step', async () => {
+  clipboardState.text = 'alpha\n'
+  const view = open([])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const before = clipboardReads
+  press(view, '"')
+  press(view, '+')
+  press(view, 'p')
+  assert.equal(view.state.doc.toString(), 'alpha\nalpha\nbeta\ngamma')
+  assert.equal(clipboardReads, before)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(view.state.doc.toString(), 'alpha\nalpha\nbeta\ngamma')
+  press(view, 'u')
+  assert.equal(view.state.doc.toString(), 'alpha\nbeta\ngamma')
+  close(view)
+})
+
+test('two + pastes undo one at a time', async () => {
+  clipboardState.text = 'alpha\n'
+  const view = open([])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  press(view, '"')
+  press(view, '+')
+  press(view, 'p')
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  press(view, '"')
+  press(view, '+')
+  press(view, 'p')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(view.state.doc.toString(), 'alpha\nalpha\nalpha\nbeta\ngamma')
+  press(view, 'u')
+  assert.equal(view.state.doc.toString(), 'alpha\nalpha\nbeta\ngamma')
+  press(view, 'u')
+  assert.equal(view.state.doc.toString(), 'alpha\nbeta\ngamma')
   close(view)
 })

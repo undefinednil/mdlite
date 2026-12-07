@@ -12,6 +12,7 @@ import type {
   RootEntry,
   RootedPath,
   SaveResult,
+  SelfTestGate,
   SettingsResponse,
   TrashEntry,
   TreeNode,
@@ -137,12 +138,15 @@ export interface RootApi {
 
 export interface Api {
   info(): Promise<InfoResponse>
+  selfTestGate(): Promise<SelfTestGate>
   addRoot(path: AbsPath, name?: string): Promise<RootsResult>
   setRootActive(id: string, active: boolean): Promise<RootsResult>
   setRootSearch(id: string, search: boolean): Promise<RootsResult>
   removeRoot(id: string): Promise<RootsResult>
   forRoot(rootId: string): RootApi
   saveText(path: AbsPath, content: string): Promise<void>
+  importSettingsFile(path: AbsPath): Promise<AppSettings>
+  listFonts(): Promise<string[]>
   openUrl(url: string): Promise<void>
   assetUrl(path: AbsPath): string
   settings(): Promise<SettingsResponse>
@@ -290,6 +294,8 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
   return {
     info: fetchInfo,
 
+    selfTestGate: () => call<SelfTestGate>('selftest_gate'),
+
     addRoot: async (path: AbsPath, name?: string) =>
       adopt(await call<RootsResult>('root_add', { path, name: name ?? null })),
 
@@ -305,6 +311,11 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
 
     saveText: (path: AbsPath, content: string) =>
       call<void>('save_text_file', { path, content }),
+
+    importSettingsFile: (path: AbsPath) =>
+      call<AppSettings>('settings_import_file', { path }),
+
+    listFonts: () => call<string[]>('list_fonts'),
 
     openUrl: (url: string) => call<void>('open_url', { url }),
 

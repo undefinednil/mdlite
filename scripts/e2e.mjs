@@ -87,6 +87,12 @@ async function main() {
           { id: 'root-b', name: 'B', path: second },
         ],
         active: ['root-a', 'root-b'],
+        settings: {
+          vimEnabled: true,
+          vimDeleteToBlackhole: true,
+          vimUseSystemClipboard: true,
+          vimRemaps: [{ mode: 'normal', lhs: '<leader>d', rhs: '"+dd' }],
+        },
       },
       null,
       2,
@@ -100,7 +106,7 @@ async function main() {
   const log = path.join(os.tmpdir(), `mdlite-e2e-${process.pid}.log`)
   const out = fs.openSync(log, 'w')
   const child = spawn(binary, {
-    env: { ...process.env, MDLITE_CONFIG: config, MDLITE_ROOT: vault },
+    env: { ...process.env, MDLITE_CONFIG: config, MDLITE_ROOT: vault, MDLITE_SELFTEST: '1' },
     stdio: ['ignore', out, out],
   })
 
@@ -115,7 +121,7 @@ async function main() {
 
   const report = path.join(vault, 'temp', '__selftest.json')
   let finished = false
-  for (let index = 0; index < 300; index += 1) {
+  for (let index = 0; index < 600; index += 1) {
     if (fs.existsSync(report)) {
       const text = fs.readFileSync(report, 'utf8')
       if (text.includes('"finished"')) {

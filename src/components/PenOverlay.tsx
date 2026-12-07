@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RelPath } from '../../shared/types'
 import { isDialogOpen } from '../lib/dialogs'
@@ -743,7 +744,7 @@ export function PenOverlay({
       <canvas
         ref={canvasRef}
         className={`pen-canvas ${tool === 'select' ? 'selecting' : ''}`}
-        aria-label="Drawing overlay"
+        aria-label={t('Drawing overlay')}
       />
       {editor && (
         <textarea
@@ -779,8 +780,8 @@ export function PenOverlay({
         <button
           type="button"
           className={`icon-btn ${tool === 'select' ? 'active' : ''}`}
-          title="Select: click an item or drag a box, then drag to move"
-          aria-label="Select"
+          title={t('Select: click an item or drag a box, then drag to move')}
+          aria-label={t('Select')}
           aria-pressed={tool === 'select'}
           onClick={() => setTool('select')}
         >
@@ -789,8 +790,8 @@ export function PenOverlay({
         <button
           type="button"
           className={`icon-btn ${tool === 'pen' ? 'active' : ''}`}
-          title="Pen"
-          aria-label="Pen"
+          title={t('Pen')}
+          aria-label={t('Pen')}
           aria-pressed={tool === 'pen'}
           onClick={() => setTool('pen')}
         >
@@ -799,8 +800,8 @@ export function PenOverlay({
         <button
           type="button"
           className={`icon-btn ${tool === 'text' ? 'active' : ''}`}
-          title="Text: click the page to add a label"
-          aria-label="Text"
+          title={t('Text: click the page to add a label')}
+          aria-label={t('Text')}
           aria-pressed={tool === 'text'}
           onClick={() => setTool('text')}
         >
@@ -809,8 +810,8 @@ export function PenOverlay({
         <button
           type="button"
           className={`icon-btn ${tool === 'eraser' ? 'active' : ''}`}
-          title="Eraser: removes whole strokes and text"
-          aria-label="Eraser"
+          title={t('Eraser: removes whole strokes and text')}
+          aria-label={t('Eraser')}
           aria-pressed={tool === 'eraser'}
           onClick={() => setTool('eraser')}
         >
@@ -821,16 +822,16 @@ export function PenOverlay({
           type="color"
           className="pen-color"
           value={color}
-          title="Pen colour"
-          aria-label="Pen colour"
+          title={t('Pen colour')}
+          aria-label={t('Pen colour')}
           onChange={(event) => setColor(event.target.value)}
         />
         <span className="pen-divider" />
         <button
           type="button"
           className="icon-btn"
-          title="Undo (Ctrl+Z)"
-          aria-label="Undo"
+          title={t('Undo (Ctrl+Z)')}
+          aria-label={t('Undo')}
           disabled={!canUndo}
           onClick={() => actionsRef.current?.undo()}
         >
@@ -839,8 +840,8 @@ export function PenOverlay({
         <button
           type="button"
           className="icon-btn"
-          title="Redo (Ctrl+Shift+Z)"
-          aria-label="Redo"
+          title={t('Redo (Ctrl+Shift+Z)')}
+          aria-label={t('Redo')}
           disabled={!canRedo}
           onClick={() => actionsRef.current?.redo()}
         >
@@ -850,13 +851,13 @@ export function PenOverlay({
         <button
           type="button"
           className="icon-btn"
-          title="Clear drawing"
-          aria-label="Clear drawing"
+          title={t('Clear drawing')}
+          aria-label={t('Clear drawing')}
           onClick={() => actionsRef.current?.clear()}
         >
           <span className="material-symbols-rounded">delete_sweep</span>
         </button>
-        <button type="button" className="icon-btn" title="Close pen" aria-label="Close pen" onClick={onClose}>
+        <button type="button" className="icon-btn" title={t('Close pen')} aria-label={t('Close pen')} onClick={onClose}>
           <span className="material-symbols-rounded">close</span>
         </button>
       </div>

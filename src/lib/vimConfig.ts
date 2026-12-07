@@ -1,4 +1,4 @@
-import type { AppSettings, PasteSource, RegisterTarget } from '../../shared/types'
+import type { AppSettings } from '../../shared/types'
 import { compileRemaps } from './vimKeys'
 
 export interface VimMapping {
@@ -23,9 +23,8 @@ export interface VimSettings {
   number: boolean
   relativeNumber: boolean
   scrolloff: number
-  yankTarget: RegisterTarget
-  deleteTarget: RegisterTarget
-  pasteSource: PasteSource
+  deleteToBlackhole: boolean
+  useSystemClipboard: boolean
   keepVisualSelection: boolean
 }
 
@@ -34,6 +33,7 @@ export interface VimSettings {
 export function vimSourceKey(settings: AppSettings): string {
   return [
     settings.lineNumbers,
+    settings.showLineNumbers,
     settings.tabSize,
     settings.indentWidth,
     settings.insertSpaces,
@@ -42,8 +42,8 @@ export function vimSourceKey(settings: AppSettings): string {
 
 export function editorSettingsFromApp(settings: AppSettings): VimSettings {
   const active = settings.vimEnabled
-  const number = active && settings.lineNumbers !== 'off'
-  const relativeNumber = active && settings.lineNumbers === 'relative'
+  const number = settings.showLineNumbers && settings.lineNumbers !== 'off'
+  const relativeNumber = number && settings.lineNumbers === 'relative'
   const mappings = active ? compileRemaps(settings.vimRemaps, settings.vimLeader) : []
   return {
     source: 'Settings → Vim',
@@ -53,22 +53,21 @@ export function editorSettingsFromApp(settings: AppSettings): VimSettings {
     options: {
       number,
       relativenumber: relativeNumber,
-      tabstop: active ? settings.tabSize : 4,
-      shiftwidth: active ? settings.indentWidth : 2,
-      expandtab: active ? settings.insertSpaces : true,
+      tabstop: settings.tabSize,
+      shiftwidth: settings.indentWidth,
+      expandtab: settings.insertSpaces,
     },
     mappings,
     skipped: [],
     applied: mappings.length,
-    tabstop: active ? settings.tabSize : 4,
-    shiftwidth: active ? settings.indentWidth : 2,
-    expandtab: active ? settings.insertSpaces : true,
+    tabstop: settings.tabSize,
+    shiftwidth: settings.indentWidth,
+    expandtab: settings.insertSpaces,
     number,
     relativeNumber,
     scrolloff: active ? settings.scrollOff : 0,
-    yankTarget: active ? settings.vimYankTarget : 'unnamed',
-    deleteTarget: active ? settings.vimDeleteTarget : 'unnamed',
-    pasteSource: active ? settings.vimPasteSource : 'unnamed',
+    deleteToBlackhole: active ? settings.vimDeleteToBlackhole : false,
+    useSystemClipboard: active ? settings.vimUseSystemClipboard : false,
     keepVisualSelection: active ? settings.vimKeepSelection : false,
   }
 }

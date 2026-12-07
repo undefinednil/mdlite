@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useEffect, useMemo, useRef } from 'react'
 import type { BundleFile } from '../../shared/types'
 import { markDialogOpen } from '../lib/dialogs'
@@ -91,10 +92,14 @@ export function BundleExportDialog({
         <div className="bundle-head">
           <div className="bundle-heading">
             <div className="dialog-message" id="bundle-title">
-              Export “{name}”
+              {t('Export “{name}”', { name })}
             </div>
             <p className="bundle-sub">
-              {selected.size} of {files.length} files · {formatSize(selectedSize)}
+              {t('{selected} of {total} files · {size}', {
+                selected: selected.size,
+                total: files.length,
+                size: formatSize(selectedSize),
+              })}
             </p>
           </div>
           <label className="bundle-all">
@@ -104,11 +109,11 @@ export function BundleExportDialog({
               disabled={busy}
               onChange={(event) => onToggleAll(event.target.checked)}
             />
-            Select all
+            {t('Select all')}
           </label>
         </div>
 
-        <div className="bundle-list" role="group" aria-label="Files to export">
+        <div className="bundle-list" role="group" aria-label={t('Files to export')}>
           {files.map((file) => (
             <label key={file.path} className="bundle-row">
               <input
@@ -126,12 +131,12 @@ export function BundleExportDialog({
         </div>
 
         <p className="bundle-note">
-          The bundle keeps drawings, table widths and dot files. You choose where to save it next.
+          {t('The bundle keeps drawings, table widths and dot files. You choose where to save it next.')}
         </p>
 
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             ref={primaryRef}
@@ -140,7 +145,7 @@ export function BundleExportDialog({
             disabled={busy || selected.size === 0}
             onClick={onExport}
           >
-            {busy ? 'Exporting…' : 'Export…'}
+            {busy ? t('Exporting…') : t('Export…')}
           </button>
         </div>
       </div>

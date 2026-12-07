@@ -1,113 +1,367 @@
-import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { Vim } from '@replit/codemirror-vim'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { getCM, Vim } from '@replit/codemirror-vim'
 import type { EditorView } from '@codemirror/view'
-import type { PasteSource, RegisterTarget } from '../../shared/types'
+import { onClipboardWritten, readClipboardText, writeClipboardText } from './clipboard'
+import { registerShape, shouldBlackhole, shouldPublish } from './vimRegisters'
 import { patchVimCharCoords } from './vimScroll'
 import type { VimSettings } from './vimConfig'
 
+/** The paste target is register-like, but a snapshot only carries a shape. */
+interface PasteShape {
+  text: string
+  linewise: boolean
+  blockwise: boolean
+}
+
+interface RegisterSnapshot {
+  text: string
+  linewise: boolean
+  blockwise: boolean
+}
+
+interface PasteArgs {
+  registerName?: string
+  lineWise?: boolean
+}
+
+interface PasteThis {
+  continuePaste(
+    cm: unknown,
+    args: PasteArgs,
+    vim: unknown,
+    text: string,
+    register: PasteShape,
+  ): void
+}
+
+const DEFAULT_SYNC_DEADLINE_MS = 2000
+const PUSH_WRAPPED = Symbol.for('mdlite.vim.pushText')
+
+let syncDeadlineMs = DEFAULT_SYNC_DEADLINE_MS
 let saveHandler: (() => void) | null = null
 let commandsReady = false
-let clipboardReady = false
+let bridgeReady = false
 let appliedSignature = ''
 let appliedOptions: Record<string, string | number | boolean> = {}
-let browserRead: (() => Promise<string>) | null = null
-let browserWrite: ((text: string) => Promise<void>) | null = null
-let clipboardWrite: Promise<void> = Promise.resolve()
-let yankTarget: RegisterTarget = 'unnamed'
-let deleteTarget: RegisterTarget = 'unnamed'
-let pasteSource: PasteSource = 'unnamed'
 let keepVisualSelection = false
 
+let enabled = false
+let deleteToBlackhole = false
+let useSystemClipboard = false
+let starValid = false
+let writeStamp = 0
+let snapshot: RegisterSnapshot | null = null
+let syncing = false
+let coalescing = false
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+let coalesceDelay = 200
+let activeView: EditorView | null = null
+
 export function attachVim(view: EditorView, onSave: () => void): () => void {
+  activeView = view
   saveHandler = onSave
   patchVimCharCoords(view)
   const frame = requestAnimationFrame(() => patchVimCharCoords(view))
+  const record = () => recordBrowserCopy(view)
+  view.contentDOM.addEventListener('copy', record)
+  view.contentDOM.addEventListener('cut', record)
   return () => {
     cancelAnimationFrame(frame)
+    view.contentDOM.removeEventListener('copy', record)
+    view.contentDOM.removeEventListener('cut', record)
+    if (activeView === view) activeView = null
     if (saveHandler === onSave) saveHandler = null
   }
 }
 
-async function readSystemClipboard(): Promise<string | null> {
-  try {
-    return await readText()
-  } catch {}
-  if (!browserRead) return null
-  try {
-    return await browserRead()
-  } catch {
-    return null
-  }
+/** Test-only reset of the clipboard bridge state; triggers stay installed. */
+export function resetVimClipboardBridge(): void {
+  if (syncTimer !== null) clearTimeout(syncTimer)
+  syncTimer = null
+  coalescing = false
+  syncing = false
+  enabled = false
+  deleteToBlackhole = false
+  useSystemClipboard = false
+  writeStamp = 0
+  snapshot = null
+  coalesceDelay = 200
+  syncDeadlineMs = DEFAULT_SYNC_DEADLINE_MS
 }
 
-async function writeSystemClipboard(text: string) {
-  try {
-    await writeText(text)
+/** Test-only handle on the focus/visibility import path. */
+export function syncVimRegisterFromSystem(): Promise<void> {
+  return syncFromSystem()
+}
+
+export function setSyncCoalesceDelay(ms: number): void {
+  coalesceDelay = Math.max(0, ms)
+}
+
+/** Test-only override of the deadline a system read gets before it is abandoned. */
+export function setSyncDeadline(ms: number): void {
+  syncDeadlineMs = Math.max(0, ms)
+}
+
+/**
+ * The `+` register holds what this app last put on the system clipboard. It is
+ * written synchronously so a paste never waits on the OS, and it is refreshed
+ * from the OS only when nothing local has been published since the read began.
+ */
+function setPlus(text: string, linewise: boolean, blockwise: boolean): void {
+  const register = Vim.getRegisterController().getRegister('+')
+  if (
+    register.toString() === text &&
+    register.linewise === linewise &&
+    register.blockwise === blockwise
+  ) {
     return
-  } catch {}
-  if (!browserWrite) return
+  }
+  register.setText(text, linewise, blockwise)
+}
+
+function applySnapshot(text: string, own: boolean): void {
+  const shape = registerShape(text)
+  if (own && snapshot !== null && snapshot.text === shape.text) return
+  snapshot = { ...shape, blockwise: false }
+  setPlus(shape.text, shape.linewise, false)
+}
+
+function publish(text: string, linewise: boolean, blockwise: boolean): void {
+  writeStamp += 1
+  snapshot = { text, linewise, blockwise }
+  setPlus(text, linewise, blockwise)
+  void writeClipboardText(text).then((written) => {
+    if (!written) scheduleSync()
+  })
+}
+
+function withDeadline<T>(task: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve(null)
+    }, ms)
+    const finish = (value: T | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    task.then(finish, () => finish(null))
+  })
+}
+
+async function syncFromSystem(): Promise<void> {
+  if (!enabled || syncing) return
+  syncing = true
+  const stamp = writeStamp
   try {
-    await browserWrite(text)
+    const text = await withDeadline(readClipboardText(), syncDeadlineMs)
+    if (text === null) return
+    if (!enabled) return
+    if (writeStamp !== stamp) return
+    applySnapshot(text, false)
+  } finally {
+    syncing = false
+  }
+}
+
+function scheduleSync(): void {
+  if (!enabled || coalescing) return
+  coalescing = true
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    coalescing = false
+    void syncFromSystem()
+  }, coalesceDelay)
+}
+
+function recordBrowserCopy(view: EditorView): void {
+  if (!enabled) return
+  const state = view.state
+  const ranges = state.selection.ranges
+  if (ranges.length === 0) return
+  const vim = getCM(view)?.state.vim
+  const linewise = Boolean(vim?.visualLine)
+  const blockwise = Boolean(vim?.visualBlock)
+  const parts = ranges.map((range) => state.sliceDoc(range.from, range.to))
+  const text = linewise ? `${parts.join('\n')}\n` : parts.join('\n')
+  if (!text) return
+  // The browser copies the selection itself; the app only mirrors it.
+  writeStamp += 1
+  snapshot = { text, linewise, blockwise }
+  setPlus(text, linewise, blockwise)
+}
+
+function onSystemFocus(): void {
+  // A focus is a deliberate moment to refresh, so read at once. The in-flight
+  // guard collapses the extra focus/visibility/Tauri events that follow it.
+  void syncFromSystem()
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') scheduleSync()
+}
+
+function onCompositionEnd(event: Event): void {
+  if (!event.isTrusted) return
+  const view = activeView
+  if (!view) return
+  const target = event.target
+  if (!(target instanceof Node)) return
+  if (!view.contentDOM.contains(target)) return
+  scheduleSync()
+}
+
+export interface WindowFocusSource {
+  onFocusChanged(handler: (event: { payload: boolean }) => void): Promise<unknown>
+}
+
+let windowFocusSource: WindowFocusSource | null = null
+
+/** Test-only injection point for the Tauri window focus source. */
+export function setWindowFocusSource(source: WindowFocusSource | null): void {
+  windowFocusSource = source
+}
+
+function installTriggers(): void {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', onSystemFocus)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+      document.addEventListener('compositionend', onCompositionEnd, true)
+    }
+  }
+  const source =
+    windowFocusSource ??
+    (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? getCurrentWindow() : null)
+  if (!source) return
+  try {
+    void source
+      .onFocusChanged(({ payload }) => {
+        if (payload) scheduleSync()
+      })
+      .catch(() => {})
   } catch {}
 }
 
-function writeClipboard(text: string, linewise?: boolean, blockwise?: boolean) {
-  // Serialize writes so two quick yanks cannot land out of order.
-  clipboardWrite = clipboardWrite.then(() => writeSystemClipboard(text)).catch(() => undefined)
-  Vim.getRegisterController().getRegister('+').setText(text, linewise, blockwise)
-}
-
-function ensureClipboard() {
-  if (clipboardReady) return
-  clipboardReady = true
-  const clipboard = navigator.clipboard
-  const read =
-    clipboard && typeof clipboard.readText === 'function'
-      ? clipboard.readText.bind(clipboard)
-      : null
-  const write =
-    clipboard && typeof clipboard.writeText === 'function'
-      ? clipboard.writeText.bind(clipboard)
-      : null
-  browserRead = read
-  browserWrite = write
-  if (clipboard && read) {
-    clipboard.readText = () => readSystemClipboard().then((text) => text ?? '')
-  }
-  if (clipboard && write) {
-    clipboard.writeText = (text) => writeSystemClipboard(text)
-  }
+function pasteFromRegister(self: PasteThis, cm: unknown, args: PasteArgs, vim: unknown): void {
   const controller = Vim.getRegisterController()
-  try {
-    Vim.defineRegister('*', controller.getRegister('+'))
-  } catch {}
-  const pushText = controller.pushText.bind(controller)
-  controller.pushText = (registerName, operator, text, linewise, blockwise) => {
-    const unnamed = !registerName || registerName === '"'
-    // The black hole keeps the text out of every register.
-    if (unnamed && (operator === 'delete' || operator === 'change') && deleteTarget === 'blackhole') {
-      return
+  const name = args.registerName
+  const unnamed = !name || name === '"'
+  let shape: PasteShape
+  if (name === '+' || name === '*') {
+    const plus = controller.getRegister('+')
+    shape = { text: plus.toString(), linewise: plus.linewise, blockwise: plus.blockwise }
+  } else if (unnamed && useSystemClipboard && snapshot) {
+    shape = {
+      text: snapshot.text,
+      linewise: snapshot.linewise,
+      blockwise: snapshot.blockwise,
     }
-    pushText(registerName, operator, text, linewise, blockwise)
-    if (!text || registerName === '_' || registerName === '+') return
-    const clipboardText = linewise && !text.endsWith('\n') ? `${text}\n` : text
-    if (registerName === '*') {
-      writeClipboard(clipboardText, linewise, blockwise)
-      return
-    }
-    if (registerName && registerName !== '"') return
-    const wantsClipboard =
-      (operator === 'yank' && yankTarget === 'clipboard') ||
-      ((operator === 'delete' || operator === 'change') && deleteTarget === 'clipboard')
-    if (!wantsClipboard) return
-    writeClipboard(clipboardText, linewise, blockwise)
+  } else {
+    const stored = controller.getRegister(unnamed ? '"' : name)
+    shape = { text: stored.toString(), linewise: stored.linewise, blockwise: stored.blockwise }
   }
+  // `:put` means a linewise paste; the engine's flag is misspelled upstream.
+  if (args.lineWise === true && !shape.linewise) {
+    shape = {
+      text: shape.text.endsWith('\n') ? shape.text : `${shape.text}\n`,
+      linewise: true,
+      blockwise: false,
+    }
+  }
+  if (!shape.text) return
+  const unnamedRegister = controller.unnamedRegister
+  const before = unnamedRegister.toString()
+  const beforeLinewise = unnamedRegister.linewise
+  const beforeBlockwise = unnamedRegister.blockwise
+  const visual = vim as { visualLine?: boolean; visualBlock?: boolean }
+  const replacedLinewise = Boolean(visual.visualLine)
+  const replacedBlockwise = Boolean(visual.visualBlock)
+  self.continuePaste(cm, args, vim, shape.text, shape)
+  if (unnamedRegister.toString() === before) return
+  if (deleteToBlackhole) {
+    unnamedRegister.setText(before, beforeLinewise)
+    unnamedRegister.blockwise = beforeBlockwise
+    return
+  }
+  if (!useSystemClipboard) return
+  const replaced = controller.getRegister('"').toString()
+  // A linewise register must carry its newline; the engine slices it on paste.
+  const replacedText =
+    replacedLinewise && replaced && !replaced.endsWith('\n') ? `${replaced}\n` : replaced
+  publish(replacedText, replacedLinewise, replacedBlockwise)
+}
+
+function ensureEngine(): void {
+  if (bridgeReady) return
+  bridgeReady = true
+  const controller = Vim.getRegisterController()
+  const plus = controller.getRegister('+')
+  try {
+    Vim.defineRegister('*', plus)
+  } catch {}
+  starValid = controller.isValidRegister('*')
+
+  // The engine reads the OS asynchronously for '+'. One synchronous read from
+  // the register keeps every paste inside the vim operation.
+  try {
+    const paste = function (this: PasteThis, cm: unknown, args: PasteArgs, vim: unknown) {
+      pasteFromRegister(this, cm, args, vim)
+    } as never
+    Vim.defineAction('paste', paste)
+  } catch (error) {
+    console.warn('[mdlite] paste action replacement failed', error)
+  }
+
+  if (!(controller.pushText as unknown as Record<symbol, boolean>)[PUSH_WRAPPED]) {
+    const original = controller.pushText.bind(controller)
+    const wrapped = (
+      registerName: string | null | undefined,
+      operator: string,
+      text: string,
+      linewise: boolean,
+      blockwise: boolean,
+    ) => {
+      const unnamed =
+        !registerName || registerName === '"' || (operator === 'yank' && registerName === '0')
+      if (shouldBlackhole({ operator, unnamed, deleteToBlackhole })) return
+      const explicitPlus = registerName === '+' || registerName === '*'
+      const target = explicitPlus ? (starValid ? '*' : '+') : registerName
+      original(target, operator, text, linewise, blockwise)
+      // The engine copies a named register into the unnamed one without its
+      // block shape; restore it so a block yank pastes as a block.
+      if (blockwise && !unnamed) controller.unnamedRegister.blockwise = true
+      if (!shouldPublish({ operator, registerName, unnamed, useSystemClipboard })) return
+      if (explicitPlus && !starValid) {
+        // The stock engine wrote the OS clipboard through navigator.
+        writeStamp += 1
+        const plus = controller.getRegister('+')
+        snapshot = { text: plus.toString(), linewise: plus.linewise, blockwise: plus.blockwise }
+        return
+      }
+      const register = explicitPlus ? controller.getRegister('*') : controller.getRegister('"')
+      publish(register.toString(), register.linewise, register.blockwise)
+    }
+    ;(wrapped as unknown as Record<symbol, boolean>)[PUSH_WRAPPED] = true
+    controller.pushText = wrapped
+  }
+
+  onClipboardWritten((text) => {
+    writeStamp += 1
+    applySnapshot(text, true)
+  })
+
+  installTriggers()
 }
 
 function ensureCommands() {
   if (commandsReady) return
-  commandsReady = true
-  ensureClipboard()
+  ensureEngine()
   const save = () => {
     saveHandler?.()
   }
@@ -119,6 +373,7 @@ function ensureCommands() {
   } catch {
     return
   }
+  commandsReady = true
 }
 
 function applyOption(name: string, value: string | number | boolean) {
@@ -160,11 +415,11 @@ function resetOption(name: string, value: string | number | boolean) {
   }
 }
 
-export function applyVimSettings(settings: VimSettings, enabled = true): VimSettings {
-  if (!enabled) {
-    yankTarget = 'unnamed'
-    deleteTarget = 'unnamed'
-    pasteSource = 'unnamed'
+export function applyVimSettings(settings: VimSettings, nextEnabled = true): VimSettings {
+  if (!nextEnabled) {
+    enabled = false
+    deleteToBlackhole = false
+    useSystemClipboard = false
     keepVisualSelection = false
     try {
       Vim.mapclear()
@@ -174,18 +429,20 @@ export function applyVimSettings(settings: VimSettings, enabled = true): VimSett
     appliedSignature = ''
     return settings
   }
-  ensureCommands()
-  yankTarget = settings.yankTarget
-  deleteTarget = settings.deleteTarget
-  pasteSource = settings.pasteSource
+  const wasEnabled = enabled
+  const wasClipboard = useSystemClipboard
+  enabled = true
+  deleteToBlackhole = settings.deleteToBlackhole
+  useSystemClipboard = settings.useSystemClipboard
   keepVisualSelection = settings.keepVisualSelection
+  ensureCommands()
+  if (!wasEnabled || (!wasClipboard && useSystemClipboard)) void syncFromSystem()
   const signature = [
     settings.sourceKey,
     JSON.stringify(settings.options),
     JSON.stringify(settings.mappings),
-    settings.yankTarget,
-    settings.deleteTarget,
-    settings.pasteSource,
+    settings.deleteToBlackhole,
+    settings.useSystemClipboard,
     settings.keepVisualSelection,
   ].join('|')
   if (appliedSignature === signature) return settings
@@ -201,17 +458,7 @@ export function applyVimSettings(settings: VimSettings, enabled = true): VimSett
   }
   appliedOptions = { ...settings.options }
 
-  if (settings.pasteSource === 'clipboard') {
-    try {
-      Vim.noremap('p', '"+p', 'normal')
-      Vim.noremap('P', '"+P', 'normal')
-      Vim.noremap('p', '"+p', 'visual')
-      Vim.noremap('P', '"+P', 'visual')
-    } catch (error) {
-      console.warn('[mdlite] paste policy failed', error)
-    }
-  }
-  if (settings.keepVisualSelection) {
+  if (keepVisualSelection) {
     try {
       Vim.noremap('y', 'ygv', 'visual')
     } catch (error) {

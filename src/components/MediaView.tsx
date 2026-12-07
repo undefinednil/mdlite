@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import type { RelPath } from '../../shared/types'
 import type { RootApi } from '../api'
 import { fileType } from '../lib/fileType'
@@ -27,10 +28,10 @@ export function MediaView({ path, rootApi, size }: Props) {
         <span className="material-symbols-rounded binary-icon">draft</span>
         <div className="binary-name">{baseName(path)}</div>
         <div className="binary-meta">
-          {formatSize(size)} · no preview for this file type
+          {t('{size} · no preview for this file type', { size: formatSize(size) })}
         </div>
         <button type="button" className="btn" onClick={() => void rootApi.open(path)}>
-          Open with default app
+          {t('Open with default app')}
         </button>
       </div>
     </div>

@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +18,9 @@ const MIN_SIDEBAR_WIDTH: u32 = 230;
 const MAX_SIDEBAR_WIDTH: u32 = 600;
 const MIN_DIAGRAM_HEIGHT: u32 = 20;
 const MAX_DIAGRAM_HEIGHT: u32 = 100;
+const MIN_FONT_SIZE: u32 = 8;
+const MAX_FONT_SIZE: u32 = 48;
+const MAX_FONT_FAMILY_CHARS: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,13 +35,15 @@ pub struct VimRemap {
 pub struct AppSettings {
     pub vim_enabled: bool,
     pub vim_leader: String,
-    pub vim_yank_target: String,
-    pub vim_delete_target: String,
-    pub vim_paste_source: String,
+    #[serde(default = "default_true")]
+    pub vim_delete_to_blackhole: bool,
+    #[serde(default = "default_true")]
+    pub vim_use_system_clipboard: bool,
     pub vim_keep_selection: bool,
     pub vim_remaps: Vec<VimRemap>,
     pub scroll_off: u32,
     pub line_numbers: String,
+    pub show_line_numbers: bool,
     pub tab_size: u32,
     pub indent_width: u32,
     pub insert_spaces: bool,
@@ -50,6 +57,9 @@ pub struct AppSettings {
     pub show_pen_button: bool,
     pub hide_ds_store: bool,
     pub pdf_thumbnails: bool,
+    pub language: String,
+    pub font_family: String,
+    pub font_size: u32,
     pub tabs_enabled: bool,
     pub tab_limit: bool,
     pub shortcuts: BTreeMap<String, String>,
@@ -58,15 +68,15 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            vim_enabled: true,
+            vim_enabled: false,
             vim_leader: "Space".to_string(),
-            vim_yank_target: "clipboard".to_string(),
-            vim_delete_target: "blackhole".to_string(),
-            vim_paste_source: "clipboard".to_string(),
-            vim_keep_selection: true,
+            vim_delete_to_blackhole: true,
+            vim_use_system_clipboard: true,
+            vim_keep_selection: false,
             vim_remaps: Vec::new(),
             scroll_off: 10,
-            line_numbers: "relative".to_string(),
+            line_numbers: "absolute".to_string(),
+            show_line_numbers: true,
             tab_size: 2,
             indent_width: 2,
             insert_spaces: true,
@@ -80,6 +90,9 @@ impl Default for AppSettings {
             show_pen_button: true,
             hide_ds_store: true,
             pdf_thumbnails: true,
+            language: "en".to_string(),
+            font_family: String::new(),
+            font_size: 0,
             tabs_enabled: true,
             tab_limit: false,
             shortcuts: BTreeMap::new(),
@@ -87,24 +100,20 @@ impl Default for AppSettings {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn valid_remap_mode(mode: &str) -> bool {
     matches!(mode, "normal" | "visual" | "insert" | "operator")
 }
 
-fn valid_yank_target(value: &str) -> bool {
-    matches!(value, "unnamed" | "clipboard")
-}
-
-fn valid_delete_target(value: &str) -> bool {
-    matches!(value, "unnamed" | "clipboard" | "blackhole")
-}
-
-fn valid_paste_source(value: &str) -> bool {
-    matches!(value, "unnamed" | "clipboard")
-}
-
 fn valid_line_numbers(value: &str) -> bool {
     matches!(value, "off" | "absolute" | "relative")
+}
+
+fn valid_locale(value: &str) -> bool {
+    matches!(value, "en" | "zh" | "ja")
 }
 
 fn has_register_prefix(value: &str) -> bool {
@@ -146,7 +155,6 @@ fn trim_remaps(remaps: Vec<VimRemap>) -> Vec<VimRemap> {
                 || remap.lhs.is_empty()
                 || remap.rhs.is_empty()
                 || has_register_prefix(&remap.lhs)
-                || has_register_prefix(&remap.rhs)
                 || remap.lhs.chars().count() > MAX_REMAP_CHARS
                 || remap.rhs.chars().count() > MAX_REMAP_CHARS
             {
@@ -176,17 +184,23 @@ impl AppSettings {
         if self.vim_leader.is_empty() || self.vim_leader.chars().count() > MAX_LEADER_CHARS {
             self.vim_leader = "Space".to_string();
         }
-        if !valid_yank_target(&self.vim_yank_target) {
-            self.vim_yank_target = "clipboard".to_string();
-        }
-        if !valid_delete_target(&self.vim_delete_target) {
-            self.vim_delete_target = "blackhole".to_string();
-        }
-        if !valid_paste_source(&self.vim_paste_source) {
-            self.vim_paste_source = "clipboard".to_string();
-        }
         if !valid_line_numbers(&self.line_numbers) {
-            self.line_numbers = "relative".to_string();
+            self.line_numbers = "absolute".to_string();
+        }
+        // Older configs used "off" as the only way to hide the gutter.
+        if self.line_numbers == "off" {
+            self.line_numbers = "absolute".to_string();
+            self.show_line_numbers = false;
+        }
+        if !valid_locale(&self.language) {
+            self.language = "en".to_string();
+        }
+        self.font_family = self.font_family.trim().to_string();
+        if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            self.font_family = String::new();
+        }
+        if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
+            self.font_size = 0;
         }
         self.vim_remaps = trim_remaps(self.vim_remaps);
 
@@ -237,17 +251,17 @@ impl AppSettings {
         if self.vim_leader.chars().count() > MAX_LEADER_CHARS {
             return Err(ApiError::bad_request("leader key is too long"));
         }
-        if !valid_yank_target(&self.vim_yank_target) {
-            return Err(ApiError::bad_request("unknown yank target"));
-        }
-        if !valid_delete_target(&self.vim_delete_target) {
-            return Err(ApiError::bad_request("unknown delete target"));
-        }
-        if !valid_paste_source(&self.vim_paste_source) {
-            return Err(ApiError::bad_request("unknown paste source"));
-        }
         if !valid_line_numbers(&self.line_numbers) {
             return Err(ApiError::bad_request("unknown line number mode"));
+        }
+        if !valid_locale(&self.language) {
+            return Err(ApiError::bad_request("unknown language"));
+        }
+        if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
+            return Err(ApiError::bad_request("font size must be 0 or between 8 and 48"));
+        }
+        if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            return Err(ApiError::bad_request("font family is too long"));
         }
 
         if self.vim_remaps.len() > MAX_REMAPS {
@@ -260,9 +274,9 @@ impl AppSettings {
             if !valid_remap_mode(&remap.mode) {
                 return Err(ApiError::bad_request("unknown remap mode"));
             }
-            if has_register_prefix(&remap.lhs) || has_register_prefix(&remap.rhs) {
+            if has_register_prefix(&remap.lhs) {
                 return Err(ApiError::bad_request(
-                    "remap registers are not supported; use the clipboard settings",
+                    "a register prefix belongs on the right side of a remap",
                 ));
             }
             if remap.lhs.chars().count() > MAX_REMAP_CHARS
@@ -288,6 +302,26 @@ impl AppSettings {
     }
 }
 
+/// Read a settings file exported by the app. The values are repaired, so a file
+/// from another machine or an older version still loads.
+pub fn read_settings_file(path: &Path) -> ApiResult<AppSettings> {
+    const MAX_BYTES: u64 = 1024 * 1024;
+    let metadata = fs::metadata(path)?;
+    if metadata.len() > MAX_BYTES {
+        return Err(ApiError::bad_request("settings file is too large"));
+    }
+    let text = fs::read_to_string(path)?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| ApiError::bad_request("not a settings file"))?;
+    match value.as_object() {
+        Some(object) if !object.is_empty() => {}
+        _ => return Err(ApiError::bad_request("not a settings file")),
+    }
+    let settings: AppSettings =
+        serde_json::from_value(value).map_err(|_| ApiError::bad_request("not a settings file"))?;
+    Ok(settings.repair())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,14 +329,14 @@ mod tests {
     #[test]
     fn defaults_match_the_configured_vim() {
         let settings = AppSettings::default();
-        assert!(settings.vim_enabled);
+        assert!(!settings.vim_enabled);
         assert_eq!(settings.vim_leader, "Space");
-        assert_eq!(settings.vim_yank_target, "clipboard");
-        assert_eq!(settings.vim_delete_target, "blackhole");
-        assert_eq!(settings.vim_paste_source, "clipboard");
-        assert!(settings.vim_keep_selection);
+        assert!(settings.vim_delete_to_blackhole);
+        assert!(settings.vim_use_system_clipboard);
+        assert!(!settings.vim_keep_selection);
         assert_eq!(settings.scroll_off, 10);
-        assert_eq!(settings.line_numbers, "relative");
+        assert_eq!(settings.line_numbers, "absolute");
+        assert!(settings.show_line_numbers);
         assert_eq!(settings.tab_size, 2);
         assert_eq!(settings.indent_width, 2);
         assert!(settings.insert_spaces);
@@ -316,8 +350,26 @@ mod tests {
         assert!(settings.show_pen_button);
         assert!(settings.hide_ds_store);
         assert!(settings.pdf_thumbnails);
+        assert_eq!(settings.language, "en");
+        assert_eq!(settings.font_family, "");
+        assert_eq!(settings.font_size, 0);
         assert!(settings.vim_remaps.is_empty());
         assert!(settings.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn saved_settings_omit_removed_clipboard_targets() {
+        let value = serde_json::to_value(AppSettings::default()).expect("settings serialize");
+        for key in [
+            "vimYankTarget",
+            "vimDeleteTarget",
+            "vimPasteSource",
+            "vimPolicyVersion",
+        ] {
+            assert!(value.get(key).is_none(), "{key} must not be written");
+        }
+        assert_eq!(value["vimDeleteToBlackhole"], serde_json::json!(true));
+        assert_eq!(value["vimUseSystemClipboard"], serde_json::json!(true));
     }
 
     #[test]
@@ -370,16 +422,34 @@ mod tests {
     fn repairs_unknown_vim_values() {
         let mut settings = AppSettings::default();
         settings.vim_leader = "   ".into();
-        settings.vim_yank_target = "elsewhere".into();
-        settings.vim_delete_target = "elsewhere".into();
-        settings.vim_paste_source = "elsewhere".into();
         settings.line_numbers = "elsewhere".into();
         let repaired = settings.repair();
         assert_eq!(repaired.vim_leader, "Space");
-        assert_eq!(repaired.vim_yank_target, "clipboard");
-        assert_eq!(repaired.vim_delete_target, "blackhole");
-        assert_eq!(repaired.vim_paste_source, "clipboard");
-        assert_eq!(repaired.line_numbers, "relative");
+        assert_eq!(repaired.line_numbers, "absolute");
+        assert!(repaired.show_line_numbers);
+    }
+
+    #[test]
+    fn reads_settings_files_and_repairs_them() {
+        let dir = std::env::temp_dir().join(format!("mdlite-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"vimEnabled":true,"fontSize":99,"language":"fr","lineNumbers":"off"}"#,
+        )
+        .unwrap();
+        let settings = read_settings_file(&path).unwrap();
+        assert!(settings.vim_enabled);
+        assert_eq!(settings.font_size, 0);
+        assert_eq!(settings.language, "en");
+        assert_eq!(settings.line_numbers, "absolute");
+        assert!(!settings.show_line_numbers);
+        std::fs::write(&path, "[]").unwrap();
+        assert!(read_settings_file(&path).is_err());
+        std::fs::write(&path, "{}").unwrap();
+        assert!(read_settings_file(&path).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -408,8 +478,8 @@ mod tests {
             },
             VimRemap {
                 mode: "normal".into(),
-                lhs: "X".into(),
-                rhs: "\"+x".into(),
+                lhs: "\"+X".into(),
+                rhs: "x".into(),
             },
         ];
         let repaired = settings.repair();
@@ -448,7 +518,28 @@ mod tests {
             lhs: "X".into(),
             rhs: "\"+x".into(),
         }];
+        assert!(settings.sanitize().is_ok());
+
+        let mut settings = AppSettings::default();
+        settings.vim_remaps = vec![VimRemap {
+            mode: "normal".into(),
+            lhs: "\"+Y".into(),
+            rhs: "dd".into(),
+        }];
         assert!(settings.sanitize().is_err());
+    }
+
+    #[test]
+    fn repair_keeps_right_side_register_prefixes() {
+        let mut settings = AppSettings::default();
+        settings.vim_remaps = vec![
+            VimRemap { mode: "normal".into(), lhs: "<leader>d".into(), rhs: "\"+dd".into() },
+            VimRemap { mode: "normal".into(), lhs: "\"+Y".into(), rhs: "dd".into() },
+        ];
+        let repaired = settings.repair();
+        assert_eq!(repaired.vim_remaps.len(), 1);
+        assert_eq!(repaired.vim_remaps[0].lhs, "<leader>d");
+        assert_eq!(repaired.vim_remaps[0].rhs, "\"+dd");
     }
 
     #[test]

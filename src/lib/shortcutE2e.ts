@@ -391,6 +391,40 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return `count ${count}`
   })
 
+  await record('find.bottom', async () => {
+    await openFile('long.md')
+    await ensureViewMode()
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('the main area is missing')
+    body.scrollTop = body.scrollHeight
+    await wait(250)
+    const max = body.scrollHeight - body.clientHeight
+    if (body.scrollTop < max - 5) throw new Error('could not scroll to the bottom')
+    press(document.querySelector('.markdown') ?? document.body, 'f', { ctrlKey: true })
+    const input = await waitFor<HTMLInputElement>('.find-bar-input')
+    setInput(input, 'line 0')
+    const samples: number[] = []
+    for (let index = 0; index < 20; index += 1) {
+      samples.push(Math.round(body.scrollTop))
+      await wait(50)
+    }
+    const active = document.querySelector<HTMLElement>('.find-active')
+    if (!active) throw new Error('find found no match')
+    const box = body.getBoundingClientRect()
+    const rect = active.getBoundingClientRect()
+    if (rect.bottom < box.top || rect.top > box.bottom) {
+      throw new Error(
+        `the match stayed out of view: scroll ${samples.join(',')} max ${Math.round(max)}`,
+      )
+    }
+    if (body.scrollTop > max - 100) {
+      throw new Error(`find settled back at the bottom: ${Math.round(body.scrollTop)} / ${Math.round(max)}`)
+    }
+    press(input, 'Escape')
+    await waitGone('.find-bar')
+    return `find jumped from the bottom to its match (${samples[0]} -> ${Math.round(body.scrollTop)})`
+  })
+
   await record('app.toggleEdit', async () => {
     const content = await ensureEditMode()
     press(content, 'v', { ctrlKey: true, shiftKey: true })
@@ -422,22 +456,99 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       await wait(50)
       const line = (document.querySelector('.cm-line')?.textContent ?? '').trim()
       if (!line) throw new Error('note.md is empty')
+      press(content, 'y')
+      press(content, 'y')
+      await wait(300)
+      const clipboard = (await readText().catch(() => '')) ?? ''
+      if (!clipboard.includes(line)) throw new Error('the yank did not reach the system clipboard')
+      press(content, 'p')
+      await wait(250)
+      const text = document.querySelector('.cm-content')?.textContent ?? ''
+      if (text.split(line).length - 1 < 2) throw new Error('paste did not add the yanked line')
+      press(content, 'u')
+      await wait(150)
+      const restored = document.querySelector('.cm-content')?.textContent ?? ''
+      if (restored.split(line).length - 1 > 1) throw new Error('undo did not remove the paste')
+      press(content, 'p')
+      await wait(700)
+      press(content, 'p')
+      await wait(700)
+      const twice = document.querySelector('.cm-content')?.textContent ?? ''
+      if (twice.split(line).length - 1 < 3) throw new Error('two pastes did not both land')
+      press(content, 'u')
+      await wait(250)
+      const once = document.querySelector('.cm-content')?.textContent ?? ''
+      if (once.split(line).length - 1 !== 2) throw new Error('undo removed both pastes')
+      press(content, 'g')
+      press(content, 'g')
+      await wait(100)
       press(content, '"')
-      press(content, '+')
-      press(content, 'y')
-      press(content, 'y')
+      press(content, '*')
+      press(content, 'd')
+      press(content, 'd')
+      await wait(300)
+      const deleted = (await readText().catch(() => '')) ?? ''
+      if (!deleted.includes(line)) {
+        throw new Error('a delete to the clipboard did not reach the system clipboard')
+      }
+      press(content, 'u')
+      await wait(150)
+      return 'yy wrote the clipboard, p pasted from the register, undo took one paste and a delete kept its line'
+    } finally {
+      await writeText(saved).catch(() => undefined)
+    }
+  })
+
+  await record('vim.leaderDelete', async () => {
+    const { readText } = await import('@tauri-apps/plugin-clipboard-manager')
+    await openFile('note.md')
+    const content = await ensureEditMode()
+    press(content, 'Escape')
+    press(content, 'g')
+    press(content, 'g')
+    await wait(120)
+    const line = (document.querySelector('.cm-activeLine')?.textContent ?? '').trim()
+    if (!line) throw new Error('the active line is empty')
+    press(content, ' ')
+    await wait(80)
+    press(content, 'd')
+    await wait(400)
+    const clip = (await readText().catch(() => '')) ?? ''
+    if (!clip.includes(line)) {
+      throw new Error(`leader-d did not copy the deleted line (clipboard: ${clip.slice(0, 40)})`)
+    }
+    press(content, 'u')
+    await wait(150)
+    return 'leader-d deleted the line and copied it to the system clipboard'
+  })
+
+  await record('vim.quotePaste', async () => {
+    const { readText, writeText } = await import('@tauri-apps/plugin-clipboard-manager')
+    const saved = await readText().catch(() => '')
+    try {
+      await openFile('note.md')
+      const content = await ensureEditMode()
+      press(content, 'Escape')
+      press(content, 'g')
+      press(content, 'g')
+      await writeText('KNOWN')
+      await wait(100)
+      window.dispatchEvent(new Event('focus'))
       await wait(200)
       press(content, '"')
       press(content, '+')
       press(content, 'p')
-      await wait(400)
-      const text = document.querySelector('.cm-content')?.textContent ?? ''
-      if (text.split(line).length - 1 < 2) throw new Error('+ register paste did not add the yanked line')
-      press(content, 'u')
       await wait(100)
-      const restored = document.querySelector('.cm-content')?.textContent ?? ''
-      if (restored.split(line).length - 1 > 1) throw new Error('undo did not remove the paste')
-      return 'yanked and pasted through the + register'
+      const pasted = document.querySelector('.cm-content')?.textContent ?? ''
+      if ((pasted.match(/KNOWN/g) ?? []).length !== 1) {
+        throw new Error('the + paste did not insert exactly once')
+      }
+      press(content, 'u')
+      await wait(150)
+      if ((document.querySelector('.cm-content')?.textContent ?? '').includes('KNOWN')) {
+        throw new Error('undo did not remove the + paste')
+      }
+      return '+ pasted synchronously from the clipboard register'
     } finally {
       await writeText(saved).catch(() => undefined)
     }
@@ -1096,6 +1207,101 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return `diagram panned ${before} -> ${moved} at its native ${native}px size and kept label drags for selection`
   })
 
+  await record('mermaid.max', async () => {
+    await openFile('diagram.md')
+    const host = await waitFor<HTMLElement>('.mermaid', 15000)
+    await waitFor('.mermaid svg', 15000)
+    const maximize = await waitFor<HTMLButtonElement>('[aria-label="Maximize diagram"]', 5000)
+    maximize.click()
+    const overlay = await waitFor<HTMLElement>('.diagram-max', 3000)
+    if (!overlay.contains(host)) throw new Error('the diagram did not move into the max surface')
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body) throw new Error('the main area is missing')
+    const box = overlay.getBoundingClientRect()
+    const bodyBox = body.getBoundingClientRect()
+    if (
+      Math.abs(box.top - bodyBox.top) > 1 ||
+      Math.abs(box.height - bodyBox.height) > 1 ||
+      Math.abs(box.width - bodyBox.width) > 1
+    ) {
+      throw new Error(
+        `the max surface does not cover the main area: ${Math.round(box.width)}x${Math.round(box.height)} at ${Math.round(box.top)} vs ${Math.round(bodyBox.width)}x${Math.round(bodyBox.height)} at ${Math.round(bodyBox.top)}`,
+      )
+    }
+    if (document.querySelector('.markdown .mermaid')) {
+      throw new Error('the diagram was left behind in the note')
+    }
+    const minimize = overlay.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    if (!minimize || minimize.getAttribute('aria-label') !== 'Minimize diagram') {
+      throw new Error('the button did not switch to minimize')
+    }
+    const penLayer = document.querySelector<HTMLElement>('.pen-layer')
+    if (!penLayer) throw new Error('the pen layer is missing')
+    if (Number(getComputedStyle(penLayer).zIndex) <= Number(getComputedStyle(overlay).zIndex)) {
+      throw new Error('the pen layer is not above the maximized diagram')
+    }
+
+    body.focus()
+    press(body, 'W', { ctrlKey: true, shiftKey: true })
+    await waitFor('.pen-layer.active')
+    const canvas = await waitFor<HTMLCanvasElement>('.pen-canvas')
+    canvas.setPointerCapture = () => {}
+    canvas.hasPointerCapture = () => false
+    canvas.releasePointerCapture = () => {}
+    const canvasRect = canvas.getBoundingClientRect()
+    const pointer = (type: string, x: number, y: number) => {
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      )
+    }
+    const x1 = canvasRect.left + canvasRect.width / 2
+    const y1 = canvasRect.top + 180
+    const x2 = x1 + 90
+    pointer('pointerdown', x1, y1)
+    pointer('pointermove', x2, y1)
+    pointer('pointerup', x2, y1)
+    await wait(150)
+    const context = canvas.getContext('2d')
+    const dpr = window.devicePixelRatio || 1
+    const px = Math.round((x2 - canvasRect.left) * dpr)
+    const py = Math.round((y1 - canvasRect.top) * dpr)
+    let alpha = 0
+    for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dy = -2; dy <= 2; dy += 1) {
+        alpha = Math.max(alpha, context?.getImageData(px + dx, py + dy, 1, 1).data[3] ?? 0)
+      }
+    }
+    if (alpha < 40) throw new Error(`the pen did not draw over the diagram (alpha ${alpha})`)
+
+    press(document.body, 'Escape')
+    await waitGone('.pen-layer.active')
+    if (!document.querySelector('.diagram-max')) throw new Error('closing the pen closed the diagram')
+    press(document.body, 'Escape')
+    await waitGone('.diagram-max')
+    if (!document.querySelector('.markdown .mermaid-block .mermaid')) {
+      throw new Error('the diagram did not return to the note')
+    }
+    const again = await waitFor<HTMLButtonElement>('[aria-label="Maximize diagram"]', 3000)
+    again.click()
+    await waitFor('.diagram-max', 3000)
+    const back = await waitFor<HTMLButtonElement>('[aria-label="Minimize diagram"]', 3000)
+    back.click()
+    await waitGone('.diagram-max')
+    if (!document.querySelector('.markdown .mermaid-block .mermaid')) {
+      throw new Error('the minimize button did not restore the diagram')
+    }
+    return 'the diagram filled the main area, kept the pen drawing above it and restored'
+  })
+
   await record('editor.halfPageDown', async () => {
     await openFile('long.md')
     const content = await ensureEditMode()
@@ -1723,6 +1929,201 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(trash, 'w', { ctrlKey: true })
     await waitGone('.trash-view')
     return 'Trash closed with Ctrl+W'
+  })
+
+  await record('bundle.dropTarget', async () => {
+    const bundle = rootApi.absolutePath(relPath('temp/drop-check.mdlite'))
+    await rootApi.exportBundle(relPath('long.md'), bundle, [relPath('long.md')], {})
+    const rootRow = document.querySelector<HTMLElement>('.tree-row[data-path=""]')
+    if (!rootRow) throw new Error('the root row is missing')
+    rootRow.click()
+    await wait(200)
+    const row = await waitRow('temp')
+    row.scrollIntoView({ block: 'center' })
+    await wait(100)
+    const rect = row.getBoundingClientRect()
+    const position = { x: rect.left + 40, y: rect.top + rect.height / 2 }
+    await emit('tauri://drag-enter', { paths: [bundle], position })
+    let marked: Element | null = null
+    for (let index = 0; index < 40; index += 1) {
+      marked = document.querySelector('.tree-row.drop-target[data-path="temp"]')
+      if (marked) break
+      await wait(25)
+    }
+    if (!marked) throw new Error('the folder row under the drag was not marked')
+    await emit('tauri://drag-drop', { paths: [bundle], position })
+    let landed = false
+    for (let index = 0; index < 100; index += 1) {
+      try {
+        const doc = await rootApi.read(relPath('temp/long.md'))
+        landed = doc.content.includes('line 0')
+      } catch {
+        landed = false
+      }
+      if (landed) break
+      await wait(50)
+    }
+    if (!landed) throw new Error('the bundle did not import under the row it was dropped on')
+    if (document.querySelector('.tree-row.drop-target')) {
+      throw new Error('the drop mark stayed after the drop')
+    }
+    return 'a .mdlite dropped on the temp row imported into temp, not the open folder'
+  })
+
+  await record('tabs.middleClick', async () => {
+    await openFile('note.md')
+    const noteContent =
+      document.querySelector<HTMLElement>('.cm-content') ??
+      document.querySelector<HTMLElement>('.markdown') ??
+      document.body
+    press(noteContent, 's', { ctrlKey: true })
+    await wait(500)
+    await openFile('long.md')
+    const before = document.querySelectorAll('.main-tab').length
+    if (before < 2) throw new Error(`expected two tabs, found ${before}`)
+    const tabTitle = (tab: Element) =>
+      tab.querySelector('.main-tab-label')?.getAttribute('title') ?? ''
+    const note = [...document.querySelectorAll<HTMLElement>('.main-tab')].find(
+      (tab) => tabTitle(tab) === 'note.md',
+    )
+    if (!note) throw new Error('the note.md tab is missing')
+    note.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1 }))
+    for (let index = 0; index < 80; index += 1) {
+      const dialog = document.querySelector<HTMLElement>('.dialog')
+      if (dialog) {
+        const discard = [...dialog.querySelectorAll<HTMLButtonElement>('.btn')].find((button) =>
+          (button.textContent ?? '').includes('Don’t save'),
+        )
+        if (discard) discard.click()
+      }
+      const left = [...document.querySelectorAll<HTMLElement>('.main-tab')]
+      if (left.length === before - 1 && !left.some((tab) => tabTitle(tab) === 'note.md')) {
+        return 'middle click closed the inactive tab'
+      }
+      await wait(50)
+    }
+    throw new Error(
+      `middle click did not close the tab (${document.querySelectorAll('.main-tab').length} of ${before} tabs left)`,
+    )
+  })
+
+  await record('settings.language', async () => {
+    const gear = document.querySelector<HTMLButtonElement>('.sidebar-actions button[title="Settings"]')
+    if (!gear) throw new Error('settings button is missing')
+    gear.click()
+    const settings = await waitFor<HTMLElement>('.settings')
+    const general = [...settings.querySelectorAll<HTMLButtonElement>('.settings-nav-item')].find(
+      (entry) => entry.textContent?.includes('General'),
+    )
+    if (!general) throw new Error('the General settings tab is missing')
+    general.click()
+    const pick = (text: string) =>
+      [...settings.querySelectorAll<HTMLButtonElement>('.segmented button')].find(
+        (entry) => entry.textContent === text,
+      )
+    let chinese = pick('中文')
+    for (let index = 0; index < 40 && !chinese; index += 1) {
+      await wait(50)
+      chinese = pick('中文')
+    }
+    if (!chinese) throw new Error('the Chinese option is missing')
+    chinese.click()
+    let switched = false
+    for (let index = 0; index < 100 && !switched; index += 1) {
+      switched = (document.querySelector('.settings-nav-title')?.textContent ?? '').includes('设置')
+      if (!switched) await wait(50)
+    }
+    if (!switched) throw new Error('the interface did not switch to Chinese')
+    const english = pick('English')
+    if (!english) throw new Error('the English option is missing')
+    english.click()
+    let restored = false
+    for (let index = 0; index < 100 && !restored; index += 1) {
+      restored = (document.querySelector('.settings-nav-title')?.textContent ?? '').includes('Settings')
+      if (!restored) await wait(50)
+    }
+    if (!restored) throw new Error('the interface did not switch back to English')
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    return 'the interface switched to Chinese and back'
+  })
+
+  await record('settings.lineNumbers', async () => {
+    const openSettingsTab = async (label: string) => {
+      const gear = document.querySelector<HTMLButtonElement>('.sidebar-actions button[title="Settings"]')
+      if (!gear) throw new Error('settings button is missing')
+      gear.click()
+      const settings = await waitFor<HTMLElement>('.settings')
+      const tab = [...settings.querySelectorAll<HTMLButtonElement>('.settings-nav-item')].find(
+        (entry) => entry.textContent?.includes(label),
+      )
+      if (!tab) throw new Error(`${label} settings tab is missing`)
+      tab.click()
+      return settings
+    }
+    await openFile('long.md')
+    let content = await ensureEditMode()
+    press(content, 'Escape')
+    if (!document.querySelector('.cm-lineNumbers')) throw new Error('line numbers are missing by default')
+
+    let settings = await openSettingsTab('Vim')
+    const vim = await waitFor<HTMLInputElement>('input[aria-label="Vim keybindings"]')
+    if (!vim.checked) throw new Error('the e2e config should start with Vim on')
+    vim.click()
+    await wait(800)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+
+    await openFile('long.md')
+    content = await ensureEditMode()
+    press(content, 'Escape')
+    if (!document.querySelector('.cm-lineNumbers')) {
+      throw new Error('line numbers disappeared when Vim was turned off')
+    }
+
+    settings = await openSettingsTab('Editor')
+    const numbers = await waitFor<HTMLInputElement>('input[aria-label="Show line numbers"]')
+    if (!numbers.checked) throw new Error('line numbers should start on')
+    numbers.click()
+    await wait(800)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    await openFile('long.md')
+    content = await ensureEditMode()
+    press(content, 'Escape')
+    if (document.querySelector('.cm-lineNumbers')) throw new Error('line numbers stayed visible')
+
+    settings = await openSettingsTab('Editor')
+    const restoreNumbers = await waitFor<HTMLInputElement>('input[aria-label="Show line numbers"]')
+    restoreNumbers.click()
+    await wait(800)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    settings = await openSettingsTab('Vim')
+    const restoreVim = await waitFor<HTMLInputElement>('input[aria-label="Vim keybindings"]')
+    restoreVim.click()
+    await wait(800)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    return 'line numbers show without Vim and the switch hides them'
+  })
+
+  await record('settings.file', async () => {
+    const probe = relPath('temp/settings-probe.json')
+    const text = JSON.stringify({
+      vimEnabled: false,
+      language: 'ja',
+      showLineNumbers: false,
+      fontSize: 14,
+      fontFamily: 'Georgia',
+    })
+    await rootApi.save(probe, text, 0, 0, contentHash(text), true)
+    const imported = await api.importSettingsFile(rootApi.absolutePath(probe))
+    if (imported.language !== 'ja') throw new Error(`language became ${imported.language}`)
+    if (imported.fontSize !== 14) throw new Error(`font size became ${imported.fontSize}`)
+    if (imported.fontFamily !== 'Georgia') throw new Error('font family did not survive')
+    if (imported.showLineNumbers) throw new Error('show line numbers did not survive')
+    return 'settings import read and validated a JSON file'
   })
 
   await record('drop.native', async () => {

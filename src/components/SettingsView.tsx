@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import type { AbsPath, AppSettings, RootEntry, VimRemap } from '../../shared/types'
+import { api } from '../api'
 import { askConfirm, isDialogOpen } from '../lib/dialogs'
+import { LOCALES, t } from '../lib/i18n'
+import { clampTextSize } from '../lib/textFont'
 import {
   SHORTCUT_BY_ID,
   SHORTCUT_COMMANDS,
@@ -21,7 +24,7 @@ import {
 import { absPath } from '../lib/paths'
 import { hasRegisterPrefix } from '../lib/vimKeys'
 
-type Tab = 'roots' | 'editor' | 'vim' | 'shortcuts' | 'about'
+type Tab = 'general' | 'roots' | 'editor' | 'vim' | 'shortcuts' | 'about'
 
 interface Props {
   roots: RootEntry[]
@@ -39,6 +42,13 @@ interface Props {
 }
 
 const TABS: { key: Tab; label: string; icon: string; title: string; subtitle: string }[] = [
+  {
+    key: 'general',
+    label: 'General',
+    icon: 'palette',
+    title: 'General',
+    subtitle: 'Language, the text font and your settings file.',
+  },
   {
     key: 'roots',
     label: 'Root folders',
@@ -77,26 +87,11 @@ const TABS: { key: Tab; label: string; icon: string; title: string; subtitle: st
 ]
 
 const LINE_NUMBER_MODES = [
-  { key: 'off', label: 'Off' },
   { key: 'absolute', label: 'Absolute' },
   { key: 'relative', label: 'Relative' },
 ] as const
 
-const YANK_TARGETS = [
-  { key: 'unnamed', label: 'Unnamed' },
-  { key: 'clipboard', label: 'Clipboard' },
-] as const
-
-const DELETE_TARGETS = [
-  { key: 'unnamed', label: 'Unnamed' },
-  { key: 'clipboard', label: 'Clipboard' },
-  { key: 'blackhole', label: 'Black hole' },
-] as const
-
-const PASTE_SOURCES = [
-  { key: 'unnamed', label: 'Unnamed' },
-  { key: 'clipboard', label: 'Clipboard' },
-] as const
+const TEXT_SIZES = [8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 36, 40, 48]
 
 const REMAP_PLACEHOLDER = 'dd'
 
@@ -136,8 +131,24 @@ export function SettingsView({
   const [recording, setRecording] = useState<{ id: string; slot: number } | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [version, setVersion] = useState('')
+  const [fonts, setFonts] = useState<string[]>([])
+  const [fileBusy, setFileBusy] = useState(false)
   const closeRef = useRef<HTMLButtonElement>(null)
   const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (tab !== 'general' || fonts.length) return
+    let cancelled = false
+    void api
+      .listFonts()
+      .then((names) => {
+        if (!cancelled) setFonts(names)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [tab, fonts.length])
 
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -180,6 +191,55 @@ export function SettingsView({
     pendingRef.current = true
     setDraft(producer)
   }, [])
+
+  const exportSettingsFile = async () => {
+    if (fileBusy) return
+    setFileBusy(true)
+    setError(null)
+    try {
+      flushRef?.current?.()
+      const { save } = await import('@tauri-apps/plugin-dialog')
+      const picked = await save({
+        defaultPath: 'mdlite-settings.json',
+        filters: [{ name: t('Settings file'), extensions: ['json'] }],
+      })
+      if (typeof picked !== 'string') return
+      const target = /\.json$/i.test(picked) ? picked : `${picked}.json`
+      await api.saveText(absPath(target), JSON.stringify(draft, null, 2))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setFileBusy(false)
+    }
+  }
+
+  const importSettingsFile = async () => {
+    if (fileBusy) return
+    setFileBusy(true)
+    setError(null)
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      const picked = await open({
+        multiple: false,
+        title: t('Import settings'),
+        filters: [{ name: t('Settings file'), extensions: ['json'] }],
+      })
+      if (typeof picked !== 'string') return
+      const imported = await api.importSettingsFile(absPath(picked))
+      const agreed = await askConfirm(
+        t('Replace every setting with the values in this file? Roots and recent files are not changed.'),
+      )
+      if (!agreed) return
+      pendingRef.current = false
+      sentRef.current = imported
+      setDraft(imported)
+      onSettingsChange(imported)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setFileBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!pendingRef.current) return
@@ -382,7 +442,7 @@ export function SettingsView({
       }}
     >
       <nav className="settings-nav" ref={navRef}>
-        <div className="settings-nav-title">Settings</div>
+        <div className="settings-nav-title">{t('Settings')}</div>
         {TABS.map((entry) => (
           <button
             key={entry.key}
@@ -392,7 +452,7 @@ export function SettingsView({
             onClick={() => setTab(entry.key)}
           >
             <span className="material-symbols-rounded">{entry.icon}</span>
-            {entry.label}
+            {t(entry.label)}
             {entry.key === 'shortcuts' && customizedCount > 0 && (
               <span className="settings-nav-count">{customizedCount}</span>
             )}
@@ -403,13 +463,137 @@ export function SettingsView({
       <div className="settings-panel">
         <header className="settings-head">
           <div>
-            <h1>{activeTab.title}</h1>
-            <p className="settings-sub">{activeTab.subtitle}</p>
+            <h1>{t(activeTab.title)}</h1>
+            <p className="settings-sub">{t(activeTab.subtitle)}</p>
           </div>
           <button ref={closeRef} type="button" className="btn" onClick={onClose}>
-            Close
+            {t('Close')}
           </button>
         </header>
+
+        {tab === 'general' && (
+          <>
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Language')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Interface language')}</div>
+                  <p className="setting-help">
+                    {t('Menus, dialogs and settings switch immediately. Document content is not translated.')}
+                  </p>
+                </div>
+                <div className="segmented">
+                  {LOCALES.map((locale) => (
+                    <button
+                      key={locale.value}
+                      type="button"
+                      className={draft.language === locale.value ? 'active' : ''}
+                      aria-pressed={draft.language === locale.value}
+                      onClick={() => update((current) => ({ ...current, language: locale.value }))}
+                    >
+                      {locale.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Reading and editor text')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Text font')}</div>
+                  <p className="setting-help">
+                    {t('Used by the reading view and the editor. Only fonts installed on this machine are listed.')}
+                  </p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Text font')}
+                  value={draft.fontFamily ?? ''}
+                  onChange={(event) =>
+                    update((current) => ({ ...current, fontFamily: event.target.value }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {(draft.fontFamily ?? '') && !fonts.includes(draft.fontFamily) ? (
+                    <option value={draft.fontFamily}>{draft.fontFamily}</option>
+                  ) : null}
+                  {fonts.map((font) => (
+                    <option key={font} value={font}>
+                      {font}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Text size')}</div>
+                  <p className="setting-help">{t('Default keeps the size each view already uses.')}</p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Text size')}
+                  value={clampTextSize(draft.fontSize ?? 0) || ''}
+                  onChange={(event) =>
+                    update((current) => ({
+                      ...current,
+                      fontSize: clampTextSize(Number(event.target.value)),
+                    }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {TEXT_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}px
+                    </option>
+                  ))}
+                </select>
+              </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Settings file')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Import and export')}</div>
+                  <p className="setting-help">
+                    {t('Export every setting to a JSON file, or replace them from one. Roots, open tabs and recent files are not part of it.')}
+                  </p>
+                </div>
+                <div className="setting-buttons">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={fileBusy}
+                    onClick={() => void exportSettingsFile()}
+                  >
+                    {t('Export…')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={fileBusy}
+                    onClick={() => void importSettingsFile()}
+                  >
+                    {t('Import…')}
+                  </button>
+                </div>
+              </div>
+              {error && (
+                <div className="settings-error" role="alert">
+                  {error}
+                </div>
+              )}
+              </div>
+            </section>
+          </>
+        )}
 
         {tab === 'roots' && (
           <>
@@ -429,19 +613,19 @@ export function SettingsView({
                     <div className="root-body">
                       <div className="root-name">
                         <span className="root-name-text">{root.name}</span>
-                        {active && <span className="root-active-badge">active</span>}
+                        {active && <span className="root-active-badge">{t('active')}</span>}
                       </div>
                       <div className="root-path" title={root.path}>
                         {root.path}
                       </div>
                     </div>
                     <div className="root-actions">
-                      <label className="root-toggle" title="Show this folder in the file tree">
-                        <span className="root-toggle-label">Tree</span>
+                      <label className="root-toggle" title={t('Show this folder in the file tree')}>
+                        <span className="root-toggle-label">{t('Tree')}</span>
                         <span className="switch">
                           <input
                             type="checkbox"
-                            aria-label={`Show ${root.name} in the file tree`}
+                            aria-label={t('Show {name} in the file tree', { name: root.name })}
                             checked={active}
                             disabled={busy}
                             onChange={() => void run(() => onSetActive(root.id, !active))}
@@ -457,11 +641,11 @@ export function SettingsView({
                             : 'Turn on the Tree switch to search this folder'
                         }
                       >
-                        <span className="root-toggle-label">Search</span>
+                        <span className="root-toggle-label">{t('Search')}</span>
                         <span className="switch">
                           <input
                             type="checkbox"
-                            aria-label={`Include ${root.name} in search`}
+                            aria-label={t('Include {name} in search', { name: root.name })}
                             checked={root.search}
                             disabled={busy || !active}
                             onChange={() => void run(() => onSetSearch(root.id, !root.search))}
@@ -476,14 +660,16 @@ export function SettingsView({
                         onClick={() => {
                           void (async () => {
                             const confirmed = await askConfirm(
-                              `Remove "${root.name}" from the list? The folder itself is not deleted.`,
+                              t('Remove {name} from the list? The folder itself is not deleted.', {
+                                name: root.name,
+                              }),
                             )
                             if (!confirmed) return
                             await run(() => onRemove(root.id))
                           })()
                         }}
                       >
-                        Remove
+                        {t('Remove')}
                       </button>
                     </div>
                   </li>
@@ -492,12 +678,12 @@ export function SettingsView({
             </ul>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">Add a folder</h2>
+              <h2 className="settings-section-title">{t('Add a folder')}</h2>
               <div className="settings-form">
                 <input
                   className="text-input"
-                  aria-label="Folder path"
-                  placeholder="/absolute/path/to/folder"
+                  aria-label={t('Folder path')}
+                  placeholder={t('/absolute/path/to/folder')}
                   value={path}
                   onChange={(event) => setPath(event.target.value)}
                   onKeyDown={(event) => {
@@ -507,8 +693,8 @@ export function SettingsView({
                 />
                 <input
                   className="text-input narrow"
-                  aria-label="Folder name (optional)"
-                  placeholder="Name (optional)"
+                  aria-label={t('Folder name (optional)')}
+                  placeholder={t('Name (optional)')}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
@@ -517,14 +703,14 @@ export function SettingsView({
                   spellCheck={false}
                 />
                 <button type="button" className="btn" onClick={() => void browseRoot()}>
-                  Browse…
+                  {t('Browse…')}
                 </button>
                 <button type="button" className="btn primary" disabled={busy || !path.trim()} onClick={() => void add()}>
-                  Add
+                  {t('Add')}
                 </button>
               </div>
               <p className="settings-note">
-                Your notes stay where they are. Removing a folder here only removes it from this list.
+                {t('Your notes stay where they are. Removing a folder here only removes it from this list.')}
               </p>
             </section>
           </>
@@ -536,15 +722,13 @@ export function SettingsView({
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Word wrap</div>
-                    <p className="setting-help">
-                      Wrap long lines at the window edge instead of scrolling sideways.
-                    </p>
+                    <div className="setting-title">{t('Word wrap')}</div>
+                    <p className="setting-help">{t('Wrap long lines at the window edge instead of scrolling sideways.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Word wrap"
+                      aria-label={t('Word wrap')}
                       checked={draft.wordWrap}
                       onChange={(event) =>
                         update((current) => ({ ...current, wordWrap: event.target.checked }))
@@ -556,11 +740,8 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Main area width</div>
-                    <p className="setting-help">
-                      Percentage of the main pane used by the content. The rest becomes horizontal
-                      padding; the sidebar keeps its width.
-                    </p>
+                    <div className="setting-title">{t('Main area width')}</div>
+                    <p className="setting-help">{t('Percentage of the main pane used by the content. The rest becomes horizontal padding; the sidebar keeps its width.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -568,7 +749,7 @@ export function SettingsView({
                       min={50}
                       max={100}
                       step={1}
-                      aria-label="Main area width"
+                      aria-label={t('Main area width')}
                       value={widthInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -596,10 +777,8 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Sidebar width</div>
-                    <p className="setting-help">
-                      Width of the sidebar in pixels (230–600). 0 hides it; drag the left edge to bring it back.
-                    </p>
+                    <div className="setting-title">{t('Sidebar width')}</div>
+                    <p className="setting-help">{t('Width of the sidebar in pixels (230–600). 0 hides it; drag the left edge to bring it back.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -607,7 +786,7 @@ export function SettingsView({
                       min={0}
                       max={600}
                       step={1}
-                      aria-label="Sidebar width"
+                      aria-label={t('Sidebar width')}
                       value={sidebarWidthInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -639,12 +818,8 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Diagram max height</div>
-                    <p className="setting-help">
-                      Tallest a Mermaid diagram may grow, as a percentage of the window height
-                      (20–100). A diagram taller than this, or one zoomed past it, scrolls inside
-                      its own box.
-                    </p>
+                    <div className="setting-title">{t('Diagram max height')}</div>
+                    <p className="setting-help">{t('Tallest a Mermaid diagram may grow, as a percentage of the window height (20–100). A diagram taller than this, or one zoomed past it, scrolls inside its own box.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -652,7 +827,7 @@ export function SettingsView({
                       min={20}
                       max={100}
                       step={1}
-                      aria-label="Diagram max height"
+                      aria-label={t('Diagram max height')}
                       value={diagramHeightInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -683,20 +858,17 @@ export function SettingsView({
             </section>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">Files</h2>
+              <h2 className="settings-section-title">{t('Files')}</h2>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Hide .DS_Store</div>
-                    <p className="setting-help">
-                      Leave out files named .DS_Store, which macOS creates in folders, in the tree,
-                      search and bundle exports. Other dot files stay visible.
-                    </p>
+                    <div className="setting-title">{t('Hide .DS_Store')}</div>
+                    <p className="setting-help">{t('Leave out files named .DS_Store, which macOS creates in folders, in the tree, search and bundle exports. Other dot files stay visible.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Hide .DS_Store"
+                      aria-label={t('Hide .DS_Store')}
                       checked={draft.hideDsStore}
                       onChange={(event) =>
                         update((current) => ({ ...current, hideDsStore: event.target.checked }))
@@ -709,20 +881,17 @@ export function SettingsView({
             </section>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">View controls</h2>
+              <h2 className="settings-section-title">{t('View controls')}</h2>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">View/edit button</div>
-                    <p className="setting-help">
-                      Show the floating Edit/View button in the reading view. The toggle shortcut still
-                      works when the button is hidden.
-                    </p>
+                    <div className="setting-title">{t('View/edit button')}</div>
+                    <p className="setting-help">{t('Show the floating Edit/View button in the reading view. The toggle shortcut still works when the button is hidden.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="View/edit button"
+                      aria-label={t('View/edit button')}
                       checked={draft.showModeToggle}
                       onChange={(event) =>
                         update((current) => ({ ...current, showModeToggle: event.target.checked }))
@@ -734,16 +903,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Paint button</div>
-                    <p className="setting-help">
-                      Show the floating pen button in the reading view. The pen shortcut still works
-                      when the button is hidden.
-                    </p>
+                    <div className="setting-title">{t('Paint button')}</div>
+                    <p className="setting-help">{t('Show the floating pen button in the reading view. The pen shortcut still works when the button is hidden.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Paint button"
+                      aria-label={t('Paint button')}
                       checked={draft.showPenButton}
                       onChange={(event) =>
                         update((current) => ({ ...current, showPenButton: event.target.checked }))
@@ -755,16 +921,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">PDF thumbnails</div>
-                    <p className="setting-help">
-                      Show the page thumbnail sidebar when a PDF opens. PDFs fill the main area either
-                      way and keep their own zoom.
-                    </p>
+                    <div className="setting-title">{t('PDF thumbnails')}</div>
+                    <p className="setting-help">{t('Show the page thumbnail sidebar when a PDF opens. PDFs fill the main area either way and keep their own zoom.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="PDF thumbnails"
+                      aria-label={t('PDF thumbnails')}
                       checked={draft.pdfThumbnails}
                       onChange={(event) =>
                         update((current) => ({ ...current, pdfThumbnails: event.target.checked }))
@@ -776,16 +939,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Tabs</div>
-                    <p className="setting-help">
-                      Keep several files open in the top bar. Switching tabs keeps each file's draft and
-                      edit or view state.
-                    </p>
+                    <div className="setting-title">{t('Tabs')}</div>
+                    <p className="setting-help">{t('Keep several files open in the top bar. Switching tabs keeps each file’s draft and edit or view state.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Tabs"
+                      aria-label={t('Tabs')}
                       checked={draft.tabsEnabled}
                       onChange={(event) =>
                         update((current) => ({ ...current, tabsEnabled: event.target.checked }))
@@ -797,16 +957,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Limit to 5 tabs</div>
-                    <p className="setting-help">
-                      Newest on the left. Opening a sixth file closes the oldest one, with a save prompt
-                      if it has changes.
-                    </p>
+                    <div className="setting-title">{t('Limit to 5 tabs')}</div>
+                    <p className="setting-help">{t('Newest on the left. Opening a sixth file closes the oldest one, with a save prompt if it has changes.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Limit to 5 tabs"
+                      aria-label={t('Limit to 5 tabs')}
                       checked={draft.tabLimit}
                       disabled={!draft.tabsEnabled}
                       onChange={(event) =>
@@ -818,24 +975,67 @@ export function SettingsView({
                 </div>
               </div>
             </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Line numbers')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Show line numbers')}</div>
+                  <p className="setting-help">
+                    {t('Show the line number column in the editor, with or without Vim.')}
+                  </p>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    aria-label={t('Show line numbers')}
+                    checked={draft.showLineNumbers}
+                    onChange={(event) =>
+                      update((current) => ({ ...current, showLineNumbers: event.target.checked }))
+                    }
+                  />
+                  <span className="switch-track" />
+                </label>
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Number style')}</div>
+                  <p className="setting-help">{t('Relative shows the distance from the cursor line.')}</p>
+                </div>
+                <div className="segmented">
+                  {LINE_NUMBER_MODES.map((mode) => (
+                    <button
+                      key={mode.key}
+                      type="button"
+                      className={draft.lineNumbers === mode.key ? 'active' : ''}
+                      aria-pressed={draft.lineNumbers === mode.key}
+                      disabled={!draft.showLineNumbers}
+                      onClick={() => update((current) => ({ ...current, lineNumbers: mode.key }))}
+                    >
+                      {t(mode.label)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              </div>
+            </section>
           </>
         )}
 
         {tab === 'vim' && (
           <>
             <section className="settings-section">
+              <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Vim keybindings</div>
-                    <p className="setting-help">
-                      Use Vim motions, modes and mappings inside the editor. Turning this off keeps normal editing
-                      and the file tree keys as they are.
-                    </p>
+                    <div className="setting-title">{t('Vim keybindings')}</div>
+                    <p className="setting-help">{t('Use Vim motions, modes and mappings inside the editor. Turning this off keeps normal editing and the file tree keys as they are.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Vim keybindings"
+                      aria-label={t('Vim keybindings')}
                       checked={draft.vimEnabled}
                       onChange={(event) =>
                         update((current) => ({ ...current, vimEnabled: event.target.checked }))
@@ -844,103 +1044,101 @@ export function SettingsView({
                     <span className="switch-track" />
                   </label>
                 </div>
+              </div>
               {!draft.vimEnabled && (
                 <p className="settings-note">
-                  Turn on Vim keybindings to use the settings below.
+                  {t('Turn on Vim keybindings to use the settings below.')}
                 </p>
               )}
               <fieldset className="settings-vim-fields" disabled={!draft.vimEnabled}>
             <section className="settings-section">
-              <div className="setting-copy">
-                <div className="setting-title">Leader key</div>
-                <p className="setting-help">
-                  One key, used by <code>&lt;leader&gt;</code> in remaps and editor shortcuts. Use{' '}
-                  <code>Space</code> for the space bar.
-                </p>
-              </div>
-              <div className="settings-form">
-                <input
-                  className="text-input mono"
-                  aria-label="Leader key"
-                  value={draft.vimLeader}
-                  maxLength={8}
-                  spellCheck={false}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    update((current) => ({ ...current, vimLeader: value === ' ' ? 'Space' : value }))
-                  }}
-                  onBlur={(event) => {
-                    const value = event.target.value.trim()
-                    update((current) => ({ ...current, vimLeader: value || 'Space' }))
-                  }}
-                />
+              <h2 className="settings-section-title">{t('Leader key')}</h2>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <p className="setting-help">
+                      {t('One key, used by')} <code>&lt;leader&gt;</code>{' '}
+                      {t('in remaps and editor shortcuts. Use')} <code>Space</code>{' '}
+                      {t('for the space bar.')}
+                    </p>
+                  </div>
+                  <div className="settings-form">
+                    <input
+                      className="text-input mono"
+                      aria-label={t('Leader key')}
+                      value={draft.vimLeader}
+                      maxLength={8}
+                      spellCheck={false}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        update((current) => ({
+                          ...current,
+                          vimLeader: value === ' ' ? 'Space' : value,
+                        }))
+                      }}
+                      onBlur={(event) => {
+                        const value = event.target.value.trim()
+                        update((current) => ({ ...current, vimLeader: value || 'Space' }))
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </section>
             <section className="settings-section">
-              <h2 className="settings-section-title">Clipboard</h2>
-              <div className="setting-copy">
-                <div className="setting-title">Yank target</div>
-                <p className="setting-help">Where yanks and visual yanks go.</p>
-              </div>
-              <div className="segmented">
-                {YANK_TARGETS.map((target) => (
-                  <button
-                    key={target.key}
-                    type="button"
-                    className={draft.vimYankTarget === target.key ? 'active' : ''}
-                    aria-pressed={draft.vimYankTarget === target.key}
-                    onClick={() => update((current) => ({ ...current, vimYankTarget: target.key }))}
-                  >
-                    {target.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="setting-copy">
-                <div className="setting-title">Delete and change target</div>
-                <p className="setting-help">Where deleted and changed text goes.</p>
-              </div>
-              <div className="segmented">
-                {DELETE_TARGETS.map((target) => (
-                  <button
-                    key={target.key}
-                    type="button"
-                    className={draft.vimDeleteTarget === target.key ? 'active' : ''}
-                    aria-pressed={draft.vimDeleteTarget === target.key}
-                    onClick={() => update((current) => ({ ...current, vimDeleteTarget: target.key }))}
-                  >
-                    {target.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="setting-copy">
-                <div className="setting-title">Paste source</div>
-                <p className="setting-help">Where p and P read from.</p>
-              </div>
-              <div className="segmented">
-                {PASTE_SOURCES.map((source) => (
-                  <button
-                    key={source.key}
-                    type="button"
-                    className={draft.vimPasteSource === source.key ? 'active' : ''}
-                    aria-pressed={draft.vimPasteSource === source.key}
-                    onClick={() => update((current) => ({ ...current, vimPasteSource: source.key }))}
-                  >
-                    {source.label}
-                  </button>
-                ))}
-              </div>
-
+              <h2 className="settings-section-title">{t('Clipboard')}</h2>
+              <div className="setting-list">
               <div className="setting-row">
                 <div className="setting-copy">
-                  <div className="setting-title">Keep selection after a visual yank</div>
-                  <p className="setting-help">Leaves the text selected so it can be yanked again or extended.</p>
+                  <div className="setting-title">{t('Delete to the black hole')}</div>
+                  <p className="setting-help">{t('Unnamed deletes and changes are discarded, so they reach no register. An explicit + or * still copies. Named registers stay local.')}</p>
                 </div>
                 <label className="switch">
                   <input
                     type="checkbox"
-                    aria-label="Keep selection after a visual yank"
+                    aria-label={t('Delete to the black hole')}
+                    checked={draft.vimDeleteToBlackhole}
+                    onChange={(event) =>
+                      update((current) => ({
+                        ...current,
+                        vimDeleteToBlackhole: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span className="switch-track" />
+                </label>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Use the system clipboard')}</div>
+                  <p className="setting-help">{t('Yanks replace the system clipboard. Deletes and visual overwrites replace it too unless the black hole is on. p pastes the clipboard. Named registers stay local; + and * always use the system clipboard.')}</p>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    aria-label={t('Use the system clipboard')}
+                    checked={draft.vimUseSystemClipboard}
+                    onChange={(event) =>
+                      update((current) => ({
+                        ...current,
+                        vimUseSystemClipboard: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span className="switch-track" />
+                </label>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Keep selection after a visual yank')}</div>
+                  <p className="setting-help">{t('Leaves the text selected so it can be yanked again or extended.')}</p>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    aria-label={t('Keep selection after a visual yank')}
                     checked={draft.vimKeepSelection}
                     onChange={(event) =>
                       update((current) => ({ ...current, vimKeepSelection: event.target.checked }))
@@ -949,32 +1147,16 @@ export function SettingsView({
                   <span className="switch-track" />
                 </label>
               </div>
+              </div>
             </section>
             <section className="settings-section">
-              <h2 className="settings-section-title">Line numbers and indentation</h2>
-              <div className="setting-copy">
-                <div className="setting-title">Line numbers</div>
-                <p className="setting-help">Relative shows the distance from the cursor line.</p>
-              </div>
-              <div className="segmented">
-                {LINE_NUMBER_MODES.map((mode) => (
-                  <button
-                    key={mode.key}
-                    type="button"
-                    className={draft.lineNumbers === mode.key ? 'active' : ''}
-                    aria-pressed={draft.lineNumbers === mode.key}
-                    onClick={() => update((current) => ({ ...current, lineNumbers: mode.key }))}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
+              <h2 className="settings-section-title">{t('Indentation')}</h2>
 
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Tab size</div>
-                    <p className="setting-help">Width of a tab character.</p>
+                    <div className="setting-title">{t('Tab size')}</div>
+                    <p className="setting-help">{t('Width of a tab character.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -982,7 +1164,7 @@ export function SettingsView({
                       min={1}
                       max={8}
                       step={1}
-                      aria-label="Tab size"
+                      aria-label={t('Tab size')}
                       value={tabInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -1009,8 +1191,8 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Indent width</div>
-                    <p className="setting-help">Columns added by Tab and by automatic indentation.</p>
+                    <div className="setting-title">{t('Indent width')}</div>
+                    <p className="setting-help">{t('Columns added by Tab and by automatic indentation.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -1018,7 +1200,7 @@ export function SettingsView({
                       min={1}
                       max={8}
                       step={1}
-                      aria-label="Indent width"
+                      aria-label={t('Indent width')}
                       value={indentInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -1045,13 +1227,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Insert spaces</div>
-                    <p className="setting-help">Use spaces for indentation instead of tab characters.</p>
+                    <div className="setting-title">{t('Insert spaces')}</div>
+                    <p className="setting-help">{t('Use spaces for indentation instead of tab characters.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Insert spaces"
+                      aria-label={t('Insert spaces')}
                       checked={draft.insertSpaces}
                       onChange={(event) =>
                         update((current) => ({ ...current, insertSpaces: event.target.checked }))
@@ -1063,19 +1245,17 @@ export function SettingsView({
               </div>
             </section>
             <section className="settings-section">
-              <h2 className="settings-section-title">Search</h2>
+              <h2 className="settings-section-title">{t('Search')}</h2>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Ignore case</div>
-                    <p className="setting-help">
-                      In the reading view, find matches regardless of upper and lower case.
-                    </p>
+                    <div className="setting-title">{t('Ignore case')}</div>
+                    <p className="setting-help">{t('In the reading view, find matches regardless of upper and lower case.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Ignore case"
+                      aria-label={t('Ignore case')}
                       checked={draft.ignoreCase}
                       onChange={(event) =>
                         update((current) => ({ ...current, ignoreCase: event.target.checked }))
@@ -1087,15 +1267,13 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Smart case</div>
-                    <p className="setting-help">
-                      In the reading view, a query with an upper-case letter becomes case-sensitive.
-                    </p>
+                    <div className="setting-title">{t('Smart case')}</div>
+                    <p className="setting-help">{t('In the reading view, a query with an upper-case letter becomes case-sensitive.')}</p>
                   </div>
                   <label className="switch">
                     <input
                       type="checkbox"
-                      aria-label="Smart case"
+                      aria-label={t('Smart case')}
                       checked={draft.smartCase}
                       onChange={(event) =>
                         update((current) => ({ ...current, smartCase: event.target.checked }))
@@ -1107,14 +1285,12 @@ export function SettingsView({
               </div>
             </section>
             <section className="settings-section">
-              <h2 className="settings-section-title">Cursor</h2>
+              <h2 className="settings-section-title">{t('Cursor')}</h2>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-copy">
-                    <div className="setting-title">Scroll offset</div>
-                    <p className="setting-help">
-                      Keep this many lines visible above and below the cursor. 0 turns it off.
-                    </p>
+                    <div className="setting-title">{t('Scroll offset')}</div>
+                    <p className="setting-help">{t('Keep this many lines visible above and below the cursor. 0 turns it off.')}</p>
                   </div>
                   <label className="setting-number">
                     <input
@@ -1122,7 +1298,7 @@ export function SettingsView({
                       min={0}
                       max={50}
                       step={1}
-                      aria-label="Scroll offset"
+                      aria-label={t('Scroll offset')}
                       value={scrollOffInput}
                       onChange={(event) => {
                         const next = event.target.value
@@ -1150,23 +1326,22 @@ export function SettingsView({
             </section>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">Remaps</h2>
+              <h2 className="settings-section-title">{t('Remaps')}</h2>
               <p className="setting-help">
-                Non-recursive key remaps. Use <code>&lt;leader&gt;</code> for the leader key. A row
-                without both keys is ignored by the editor.
+                {t('Non-recursive key remaps. Use')} <code>&lt;leader&gt;</code>{' '}
+                {t('for the leader key. A row without both keys is ignored by the editor.')}
               </p>
               <p className="setting-help">
-                Register prefixes such as <code>&quot;+</code> are not supported. The clipboard
-                settings choose where yanks, deletes and pastes go.
+                {t('A register prefix on the right side wins: "+dd and "*dd copy, "_dd deletes without copying. A remap does not select the system clipboard by itself.')}
               </p>
               <div className="remap-list">
-                {draft.vimRemaps.length === 0 && <p className="settings-note">No remaps yet.</p>}
+                {draft.vimRemaps.length === 0 && <p className="settings-note">{t('No remaps yet.')}</p>}
                 {draft.vimRemaps.map((remap, index) => (
                   <div key={index}>
                     <div className="remap-row">
                       <select
                         className="text-input remap-mode"
-                        aria-label={`Remap ${index + 1} mode`}
+                        aria-label={t('Remap {index} mode', { index: index + 1 })}
                         value={remap.mode}
                         onChange={(event) =>
                           patchRemap(index, { mode: event.target.value as VimRemap['mode'] })
@@ -1174,14 +1349,14 @@ export function SettingsView({
                       >
                         {REMAP_MODES.map((mode) => (
                           <option key={mode.key} value={mode.key}>
-                            {mode.label}
+                            {t(mode.label)}
                           </option>
                         ))}
                       </select>
                       <input
                         className="text-input mono remap-key"
-                        aria-label={`Remap ${index + 1} keys`}
-                        placeholder="<leader>d"
+                        aria-label={t('Remap {index} keys', { index: index + 1 })}
+                        placeholder={t('<leader>d')}
                         value={remap.lhs}
                         spellCheck={false}
                         onChange={(event) => patchRemap(index, { lhs: event.target.value })}
@@ -1189,7 +1364,7 @@ export function SettingsView({
                       <span className="remap-arrow">→</span>
                       <input
                         className="text-input mono remap-key"
-                        aria-label={`Remap ${index + 1} result`}
+                        aria-label={t('Remap {index} result', { index: index + 1 })}
                         placeholder={REMAP_PLACEHOLDER}
                         value={remap.rhs}
                         spellCheck={false}
@@ -1198,23 +1373,23 @@ export function SettingsView({
                       <button
                         type="button"
                         className="icon-btn"
-                        title="Remove remap"
-                        aria-label={`Remove remap ${index + 1}`}
+                        title={t('Remove remap')}
+                        aria-label={t('Remove remap {index}', { index: index + 1 })}
                         onClick={() => removeRemap(index)}
                       >
                         <span className="material-symbols-rounded">delete</span>
                       </button>
                     </div>
-                    {(hasRegisterPrefix(remap.lhs) || hasRegisterPrefix(remap.rhs)) && (
+                    {hasRegisterPrefix(remap.lhs) && (
                       <p className="settings-note">
-                        Register prefixes are not supported; use the clipboard settings.
+                        {t('A register prefix belongs on the right side: "+ and "* use the clipboard, "_ deletes without yanking.')}
                       </p>
                     )}
                   </div>
                 ))}
               </div>
               <button type="button" className="btn" onClick={addRemap}>
-                Add remap
+                {t('Add remap')}
               </button>
             </section>
               </fieldset>
@@ -1226,8 +1401,8 @@ export function SettingsView({
           <>
             <div className="shortcut-toolbar">
               <p className="setting-help">
-                Click a key, then press the combination. Each command has a primary and a secondary
-                key. <kbd>Backspace</kbd> clears a key, <kbd>Esc</kbd> cancels.
+                {t('Click a key, then press the combination. Each command has a primary and a secondary key.')}{' '}
+                <kbd>Backspace</kbd> {t('clears a key,')} <kbd>Esc</kbd> {t('cancels.')}
               </p>
               <button
                 type="button"
@@ -1235,14 +1410,14 @@ export function SettingsView({
                 disabled={customizedCount === 0}
                 onClick={() => update((current) => ({ ...current, shortcuts: {} }))}
               >
-                Reset all
+                {t('Reset all')}
               </button>
             </div>
             {recordError && <div className="settings-error">{recordError}</div>}
 
             {SHORTCUT_SCOPES.map((scope) => (
               <section key={scope.key} className="settings-section">
-                <h2 className="settings-section-title">{scope.label}</h2>
+                <h2 className="settings-section-title">{t(scope.label)}</h2>
                 <div className="shortcut-list">
                   {SHORTCUT_COMMANDS.filter((command) => command.scope === scope.key).map((command) => {
                     const customized = isCustomized(draft.shortcuts, command.id)
@@ -1253,13 +1428,13 @@ export function SettingsView({
                     return (
                       <div key={command.id} className={`shortcut-row ${recordingThis ? 'recording' : ''}`}>
                         <div className="shortcut-copy">
-                          <span className="shortcut-label">{command.label}</span>
-                          <span className="shortcut-hint">{command.hint}</span>
+                          <span className="shortcut-label">{t(command.label)}</span>
+                          <span className="shortcut-hint">{t(command.hint)}</span>
                           {conflict.length > 0 && (
                             <span className="shortcut-warning">
                               Also used by{' '}
                               {conflict
-                                .map((id) => SHORTCUT_BY_ID.get(id)?.label ?? id)
+                                .map((id) => t(SHORTCUT_BY_ID.get(id)?.label ?? id))
                                 .join(', ')}
                             </span>
                           )}
@@ -1268,7 +1443,7 @@ export function SettingsView({
                           <button
                             type="button"
                             className="icon-btn"
-                            title="Reset to default"
+                            title={t('Reset to default')}
                             onClick={() => resetShortcut(command.id)}
                           >
                             <span className="material-symbols-rounded">restart_alt</span>
@@ -1287,23 +1462,23 @@ export function SettingsView({
                                 key={slot}
                                 type="button"
                                 className={`key-button ${recordingSlot ? 'recording' : ''} ${slotBinding ? '' : 'empty'}`}
-                                aria-label={`${command.label} ${slot === 0 ? 'primary' : 'secondary'} key: ${label}`}
+                                aria-label={`${t(command.label)} ${slot === 0 ? t('primary') : t('secondary')} ${t('key')}: ${label}`}
                                 onClick={() => {
                                   setRecordError(null)
                                   setRecording({ id: command.id, slot })
                                 }}
                                 title={
                                   slot === 0
-                                    ? 'Click, then press the new shortcut'
-                                    : 'Click, then press a second shortcut'
+                                    ? t('Click, then press the new shortcut')
+                                    : t('Click, then press a second shortcut')
                                 }
                               >
                                 {recordingSlot
-                                  ? 'Press keys…'
+                                  ? t('Press keys…')
                                   : slotBinding
                                     ? formatBinding(slotBinding)
                                     : slot === 0
-                                      ? 'Unassigned'
+                                      ? t('Unassigned')
                                       : '+ Key'}
                               </button>
                             )
@@ -1321,39 +1496,43 @@ export function SettingsView({
         {tab === 'about' && (
           <>
             <section className="settings-section">
-              <h2 className="settings-section-title">Details</h2>
+              <h2 className="settings-section-title">{t('Details')}</h2>
               <dl className="settings-about">
-                <dt>Version</dt>
-                <dd>{version || 'Unknown'}</dd>
-                <dt>Config file</dt>
+                <dt>{t('Version')}</dt>
+                <dd>{version || t('Unknown')}</dd>
+                <dt>{t('Config file')}</dt>
                 <dd>{settingsPath || '~/.config/mdlite/mdlite.json'}</dd>
-                <dt>Focused folder</dt>
-                <dd>{focusedPath || 'None'}</dd>
-                <dt>Vim</dt>
-                <dd>{draft.vimEnabled ? `On · leader ${draft.vimLeader}` : 'Off'}</dd>
+                <dt>{t('Focused folder')}</dt>
+                <dd>{focusedPath || t('None')}</dd>
+                <dt>{t('Vim')}</dt>
+                <dd>{draft.vimEnabled ? t('On · leader {leader}', { leader: draft.vimLeader }) : t('Off')}</dd>
               </dl>
               <p className="settings-note">
-                Roots, editor settings and shortcuts are stored in{' '}
-                <code>{settingsPath || '~/.config/mdlite/mdlite.json'}</code>. Your notes are never copied there.
-                Set <code>MDLITE_CONFIG</code> before launch to use another file.
+                {t('Roots, editor settings and shortcuts are stored in')}{' '}
+                <code>{settingsPath || '~/.config/mdlite/mdlite.json'}</code>.{' '}
+                {t('Your notes are never copied there. Set')} <code>MDLITE_CONFIG</code>{' '}
+                {t('before launch to use another file.')}
               </p>
             </section>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">Keys</h2>
+              <h2 className="settings-section-title">{t('Keys')}</h2>
               <p className="setting-help">
-                <kbd>Enter</kbd> opens the highlighted row, confirms a dialog, or opens the highlighted recent
-                file. <kbd>Esc</kbd> cancels a dialog, closes the finder, Settings or Trash. The arrow keys move
-                through lists. In the tree, Command/Ctrl with <kbd>N</kbd>, <kbd>P</kbd>, <kbd>A</kbd> or{' '}
-                <kbd>←</kbd>, and <kbd>Space</kbd>, are also fixed.
+                <kbd>Enter</kbd>{' '}
+                {t('opens the highlighted row, confirms a dialog, or opens the highlighted recent file.')}{' '}
+                <kbd>Esc</kbd>{' '}
+                {t('cancels a dialog, closes the finder, Settings or Trash. The arrow keys move through lists.')}
               </p>
               <p className="setting-help">
-                <kbd>Ctrl</kbd>+<kbd>U</kbd> clears a focused text field outside the editor. All other shortcuts,
-                including recent files (<kbd>Ctrl</kbd>+<kbd>Tab</kbd> by default) and close page
-                (<kbd>Ctrl</kbd>+<kbd>W</kbd> by default), can be changed in Settings → Shortcuts.
+                {t('In the tree, Command/Ctrl with')} <kbd>N</kbd>, <kbd>P</kbd>, <kbd>A</kbd>,{' '}
+                <kbd>←</kbd> {t('and')} <kbd>Space</kbd> {t('are also fixed.')}
+              </p>
+              <p className="setting-help">
+                <kbd>Ctrl</kbd>+<kbd>U</kbd>{' '}
+                {t('clears a focused text field outside the editor. All other shortcuts, including recent files and close page, can be changed in Settings → Shortcuts.')}
               </p>
               <button type="button" className="btn" onClick={() => setTab('shortcuts')}>
-                Open Shortcuts
+                {t('Open Shortcuts')}
               </button>
             </section>
           </>

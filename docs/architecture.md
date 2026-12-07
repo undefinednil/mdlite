@@ -48,7 +48,7 @@ If a new operation is needed, add the command in Rust, register it in `generate_
 
 ## Commands
 
-There are 27 commands:
+There are 30 commands:
 
 | Group | Commands |
 |---|---|
@@ -59,15 +59,19 @@ There are 27 commands:
 | Bundles | `bundle_files`, `bundle_export`, `bundle_import` |
 | Search | `search_grep` |
 | Media | `upload` |
-| Settings | `settings_get`, `settings_set` |
+| Settings | `settings_get`, `settings_set`, `settings_import_file` |
+| Fonts | `list_fonts` |
 | Recents | `recent_set` |
 | System | `open_path`, `reveal_path`, `open_url` |
+| Self-test | `selftest_gate` |
 
 `tree` returns the whole root at once as nested nodes. It skips `.DS_Store` files when the saved `hideDsStore` setting is on. The UI filters and sorts this snapshot in memory, which is why typing in the tree filter does not touch the disk.
 
-`tree`, `read_file`, `write_file`, `open_path`, `reveal_path`, `open_url`, `search_grep`, `upload`, the seven file operations and the three bundle commands are `#[tauri::command(async)]`. `save_text_file` is synchronous. The config-only commands (`info`, `root_add`, `root_set_active`, `root_set_search`, `root_remove`, `recent_set`, `settings_get`, `settings_set`) are also synchronous.
+`tree`, `read_file`, `write_file`, `open_path`, `reveal_path`, `open_url`, `search_grep`, `upload`, the seven file operations, the three bundle commands, `settings_import_file` and `list_fonts` are `#[tauri::command(async)]`. `save_text_file` is synchronous. The config-only commands (`info`, `selftest_gate`, `root_add`, `root_set_active`, `root_set_search`, `root_remove`, `recent_set`, `settings_get`, `settings_set`) are also synchronous.
 
-Only five places accept an absolute path: `root_add` (folder from the native picker), `save_text_file` (export target), `open_path` (hand a file to the operating system), `bundle_export` (the `.mdlite` file from the save dialog) and `bundle_import` (the `.mdlite` file from the open dialog or an OS drop). Every other operation that touches a file takes a `rootId` and a root-relative path, looks up that root in the config, and resolves the path with `paths::safe_join`. A leading slash means the root on purpose. A command never guesses which root a path belongs to.
+`selftest_gate` reports whether the packaged self-test may run. It allows the run only when `MDLITE_SELFTEST=1`, `MDLITE_CONFIG` names a throwaway config, `MDLITE_ROOT` names a folder, and that folder is the active root. The self-test suite renames, moves and trashes files in the active root, so without all four the suite returns before it touches anything.
+
+Only six places accept an absolute path: `root_add` (folder from the native picker), `save_text_file` (export target), `open_path` (hand a file to the operating system), `bundle_export` (the `.mdlite` file from the save dialog), `bundle_import` (the `.mdlite` file from the open dialog or an OS drop) and `settings_import_file` (the JSON settings file from the open dialog). `settings_import_file` caps the file at 1 MiB, requires a non-empty JSON object, parses it as `AppSettings` and repairs the values before returning them; `App.tsx` then saves the result through `settings_set`. Every other operation that touches a file takes a `rootId` and a root-relative path, looks up that root in the config, and resolves the path with `paths::safe_join`. A leading slash means the root on purpose. A command never guesses which root a path belongs to.
 
 `read_file`, `write_file`, `create_entry`, `rename_entry`, `transfer_entry`, `trash_entry`, `restore_entry` and `bundle_import` return the canonical root-relative path of the file they touched. The UI uses that returned path for selection and remapping, so a renamed or moved file keeps one identity even when the request was written with a leading slash or a `.` segment. The command list and payload field names do not change.
 
@@ -95,7 +99,7 @@ Only five places accept an absolute path: `root_add` (folder from the native pic
 
 **React to outside changes.** `watch.rs` watches every active root recursively with a watcher per root. Events are collected on a channel and flushed after 250 ms of quiet, so one editor save does not produce several refreshes. The payload carries `rootId` and a deduplicated list of that root's relative paths. The view refreshes that root's tree and, when the open document belongs to the same root, calls `session.reconcileDisk(paths)`. The session ignores paths that do not include the open document, and it ignores media and binary documents. One change batch is reconciled once: a disk copy that matches the draft is adopted, a clean document reloads, and a dirty document shows the conflict banner.
 
-**Export and import a bundle.** `bundle_files` lists the files under an item so the export dialog can show checkboxes. `bundle_export` writes only the chosen files into a zip at the absolute target from the native save dialog. The zip holds `mdlite.json` (format version, kind, name, timestamp, and the pen and table data for the chosen paths) and `content/...` with the files and their folder structure. `bundle_import` reads the manifest, refuses an existing target with `exists`, rejects entry names that escape the folder and entries marked as symlinks, and extracts under the destination folder. `bundleData.ts` collects the per-file data from the webview store on export and writes it back under the imported paths; the zip never contains storage keys. A `.mdlite` dropped from outside is caught in `App.tsx` before the temporary-file path and imported into the tree row under the pointer, or into the focused root's current folder.
+**Export and import a bundle.** `bundle_files` lists the files under an item so the export dialog can show checkboxes. `bundle_export` writes only the chosen files into a zip at the absolute target from the native save dialog. The zip holds `mdlite.json` (format version, kind, name, timestamp, and the pen and table data for the chosen paths) and `content/...` with the files and their folder structure. `bundle_import` reads the manifest, refuses an existing target with `exists`, rejects entry names that escape the folder and entries marked as symlinks, and extracts under the destination folder. `bundleData.ts` collects the per-file data from the webview store on export and writes it back under the imported paths; the zip never contains storage keys. A `.mdlite` dropped from outside is caught in `App.tsx` before the temporary-file path and imported into the folder under the pointer; a file row or the empty space below a row means the folder that holds that row, and a drop outside the tree goes into the focused root's current folder.
 
 ## Error model
 
@@ -118,11 +122,13 @@ The seam normalises every rejection into one `ApiError` with `kind`, `message` a
 - **Name rules.** `rename_entry` calls `assert_name`, which rejects an empty name, `.`, `..`, a slash or backslash and a name longer than 200 bytes. Dot names are allowed. `create_entry` does not call `assert_name`; it accepts a root-relative path, creates missing parent folders and therefore supports nested creation.
 - **Ignored paths.** The entries in `IGNORED_DIRS` are skipped by the tree, the fallback search, the watcher and the bundle commands. Dot files and dot folders are kept, except `.DS_Store`, which is skipped when the `hideDsStore` setting is on (the default) and passed to the tree, search and bundle commands from the saved config. `.git`, `node_modules`, `.obsidian`, `.trash`, `.cache`, `dist` and `.mdlite-trash` are always skipped. Symlinks are not followed in the tree.
 - **Uploads.** Only listed image and video extensions are accepted, the decoded payload is capped at 60 MB and the file name is reduced to a safe stem.
+- **Interface language and text font.** Every string the webview shows passes through `src/lib/i18n.ts`. The English text is the key and the Chinese and Japanese tables map it, so a missing entry falls back to English instead of a raw key. `App.tsx` calls `setLocale(settings.language)` on each render, so the whole interface switches immediately; text that comes from Rust (error messages) and native dialogs stays in English. `list_fonts` enumerates installed families with `fontdb`, caches the sorted list and returns it to the picker. A chosen family and size are written to the `--text-font` and `--text-size` CSS variables on `.app`, which the reading view and the editor theme read.
 - **Markdown sanitizing.** Markdown is rendered with raw HTML enabled (`markdown-it` `html: true`), then passed through DOMPurify before insertion with `dangerouslySetInnerHTML`. Scripts, event handlers and dangerous URLs are removed, while images, video, audio, tables and Mermaid markup are kept. Mermaid runs with `securityLevel: "strict"`.
 - **Remote content.** The app has no server and no HTTP API, but raw HTML and plain URLs turned into links in a note can load remote images. The window uses `csp: null` and the asset protocol scope is `**`, because roots can be anywhere on disk and notes can point at media beside them. The sanitizer is the content boundary; revisit CSP and asset scope before changing the Markdown pipeline.
 - **HTML preview.** `.html` and `.htm` open in a sandboxed iframe with an opaque origin. The app renders the saved source with `srcdoc`, adds a `<base>` for the asset directory so relative CSS and classic scripts still load, and injects a small bridge. The sandbox omits `allow-same-origin`, so the page cannot read other files through the asset protocol or call Tauri commands. ES modules, `fetch` and storage do not work; the bridge forwards the app's scroll keys and shortcuts, and reports the scroll ratio back to the app. The preview takes focus on open so the page's own keys keep working. The find bar sends queries through the same bridge and receives match counts; the app does not read the preview DOM.
 - **PDF.** pdf.js runs in the webview on the app's own origin. The file bytes are fetched through the asset protocol and passed to the worker; PDF scripts and embedded JavaScript are not executed by the viewer. The build copies pdf.js's CMaps and standard fonts, and a PDF above 200 MB is refused before it is parsed.
-- **Drag and drop.** The window keeps Tauri's native drag-drop handler on (`dragDropEnabled: true`), because it is the only way to receive files dragged in from outside the app. `App.tsx` listens to `getCurrentWebview().onDragDropEvent`, turns the reported OS paths into `File` objects through the asset protocol, and reuses the temporary-file and media upload paths. The tree does not use HTML5 drag events; it moves rows with pointer events (`pointerdown`, `pointermove`, `pointerup`) and resolves the target with `document.elementFromPoint`, so it does not compete with Tauri's native handler. Turning the native handler off breaks external drops; replacing the tree drag with HTML5 drag breaks internal moves.
+- **Drag and drop.** The window keeps Tauri's native drag-drop handler on (`dragDropEnabled: true`), because it is the only way to receive files dragged in from outside the app. `App.tsx` listens to `getCurrentWebview().onDragDropEvent`, turns the reported OS paths into `File` objects through the asset protocol, and reuses the temporary-file and media upload paths. Wry labels the drag position as physical, but macOS and Linux report AppKit/GTK points and Windows reports device pixels, so `treeDrop.ts` normalises the point before `document.elementFromPoint` runs. A `.mdlite` drag marks the folder row it would land in and imports there; anything else keeps the whole-window hint. The tree does not use HTML5 drag events; it moves rows with pointer events (`pointerdown`, `pointermove`, `pointerup`) and resolves the target with `document.elementFromPoint` and the same row-to-folder rule, so it does not compete with Tauri's native handler. Turning the native handler off breaks external drops; replacing the tree drag with HTML5 drag breaks internal moves.
+- **Self-test.** A self-test build carries a suite that creates, renames, moves and trashes files in the active root. It runs only when `MDLITE_SELFTEST=1`, `MDLITE_CONFIG` names a throwaway config, `MDLITE_ROOT` names a folder, and that folder is the active root. `selftest_gate` makes that decision, and the suite returns before it writes anything when the answer is no, so an e2e build launched by hand is inert.
 
 ## Storage
 
@@ -141,7 +147,7 @@ The seam normalises every rejection into one `ApiError` with `kind`, `message` a
 | Table column widths | webview `localStorage`, key `mdlite:v1:table:<rootId>:<path>:<index>`; percentages that add up to 100, so they survive zoom and window changes |
 | Pen overlays | webview `localStorage`, key `mdlite:v1:overlay:<rootId>:<path>`; strokes and text in content coordinates. The newest 30 files or 1.5 MB are kept, whichever comes first, and one file is capped at 200 KB |
 | `.mdlite` bundles | A zip with `mdlite.json` for the format version, kind, name and the per-file pen and table data, plus `content/...` for the files. Exports and imports use a native path dialog; the trash and ignored build folders are left out |
-| Vim settings | stored in the app config: leader key, clipboard targets, line numbers, indentation, search and up to 200 remaps |
+| Vim settings | stored in the app config: leader key, the two clipboard switches, line numbers, indentation, search and up to 200 remaps |
 | Scroll position | in memory, one ratio per root and file |
 | Undo | in memory, per root, for the current session |
 
@@ -153,7 +159,7 @@ The recent-file list is kept out of the config, because it is rewritten on every
 
 Per-file data in the webview store (table widths and pen overlays) lives under `mdlite:v1:<kind>:<rootId>:<path>` in a wrapper that records when it was written. `src/lib/localStore.ts` keeps one metadata key, `mdlite:v1:meta`, with the byte size and write time of every entry. A write touches the entry, then drops the least recently written entries of that kind until both the count and the byte cap hold. `mdlite:v1:roots` maps each root path to its last id, so a root that is removed and added again adopts its old table widths and overlays; roots that never come back fall out through the LRU cap. A file rename or move carries the keys, a trash removes them, a tree refresh sweeps keys whose file disappeared from an active root, and rendering a note prunes table columns beyond its current table count. A one-time read moves old per-path table keys into the scoped format and deletes them.
 
-Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vimKeepSelection`, `vimRemaps`, `scrollOff`, `lineNumbers`, `tabSize`, `indentWidth`, `insertSpaces`, `ignoreCase`, `smartCase`, `wordWrap`, `mainWidth`, `sidebarWidth`, `diagramMaxHeight`, `showModeToggle`, `showPenButton`, `hideDsStore`, `tabsEnabled` and `tabLimit`. `tabsEnabled` defaults to true and `tabLimit` to false; the limit is ignored while tabs are off. With the limit on, `src/lib/tabs.ts` places the newest tab on the left and the oldest on the right, and opening a sixth file settles and closes the oldest. The Vim-derived settings (`lineNumbers`, `scrollOff`, `tabSize`, `indentWidth`, `insertSpaces`, `ignoreCase`, `smartCase`, the clipboard targets and the remaps) apply only while `vimEnabled` is true; `vimConfig.ts` returns fixed defaults otherwise. `mainWidth` defaults to 100 and is clamped to 50–100. `sidebarWidth` defaults to 296, is 0 (hidden) or clamped to 230–600, and 0 hides the sidebar; `App.tsx` writes it to the `--sidebar-width` CSS variable and the drag handle saves the same setting. `diagramMaxHeight` defaults to 80 and is clamped to 20–100; `App.tsx` writes it to the `--diagram-max-height` CSS variable, which caps the `.mermaid` box at that share of the window height. `showModeToggle` and `showPenButton` default to true and only hide the floating buttons; their shortcuts stay active. `App.tsx` measures the main pane and reads the current view's cap from the stylesheet (the view root's `max-width`, or the CodeMirror content's when the view is the editor), then sets the `.main-zoom` wrapper to the smaller of the two in px and sets matching horizontal padding on `.main-body` to centre it, so the setting affects the folder view, editor, Markdown view, trash and Settings. The cap is only ever read from a CSS value, never from a live element width, because the element is sized from the cap. The same wrapper carries the main-area zoom: `src/lib/mainZoom.ts` holds the limits and the layout math, and when the zoomed page outgrows the pane the padding reaches `0` and `.main-body` scrolls sideways from the page's left edge. An open Excalidraw drawing or an HTML preview in view mode adds the `full` class to `.main-body` and uses the full main area width; Excalidraw keeps its own zoom, while HTML view handles its own preview zoom and the app's main zoom leaves it alone.
+Editor settings are `vimEnabled`, `vimLeader`, the two clipboard switches (`vimDeleteToBlackhole` and `vimUseSystemClipboard`, both true by default), `vimKeepSelection`, `vimRemaps`, `scrollOff`, `lineNumbers`, `showLineNumbers`, `tabSize`, `indentWidth`, `insertSpaces`, `ignoreCase`, `smartCase`, `wordWrap`, `mainWidth`, `sidebarWidth`, `diagramMaxHeight`, `showModeToggle`, `showPenButton`, `hideDsStore`, `pdfThumbnails`, `language`, `fontFamily`, `fontSize`, `tabsEnabled` and `tabLimit`. `language` is `en`, `zh` or `ja` and defaults to `en`; `fontFamily` is empty for the built-in stacks; `fontSize` is 0 for the built-in size or 8–48 px for both the reading view and the editor. `showLineNumbers` defaults to true and `lineNumbers` to `absolute`, and both apply without Vim. An older config whose `lineNumbers` is `off` is repaired to absolute with `showLineNumbers` false. `tabsEnabled` defaults to true and `tabLimit` to false; the limit is ignored while tabs are off. With the limit on, `src/lib/tabs.ts` places the newest tab on the left and the oldest on the right, and opening a sixth file settles and closes the oldest. The Vim-only settings (`scrollOff`, the two clipboard switches, `vimKeepSelection` and the remaps) apply only while `vimEnabled` is true; `vimConfig.ts` keeps line numbers and indentation active either way. `mainWidth` defaults to 100 and is clamped to 50–100. `sidebarWidth` defaults to 296, is 0 (hidden) or clamped to 230–600, and 0 hides the sidebar; `App.tsx` writes it to the `--sidebar-width` CSS variable and the drag handle saves the same setting. `diagramMaxHeight` defaults to 80 and is clamped to 20–100; `App.tsx` writes it to the `--diagram-max-height` CSS variable, which caps the `.mermaid` box at that share of the window height. `showModeToggle` and `showPenButton` default to true and only hide the floating buttons; their shortcuts stay active. `App.tsx` measures the main pane and reads the current view's cap from the stylesheet (the view root's `max-width`, or the CodeMirror content's when the view is the editor), then sets the `.main-zoom` wrapper to the smaller of the two in px and sets matching horizontal padding on `.main-body` to centre it, so the setting affects the folder view, editor, Markdown view, trash and Settings. The cap is only ever read from a CSS value, never from a live element width, because the element is sized from the cap. The same wrapper carries the main-area zoom: `src/lib/mainZoom.ts` holds the limits and the layout math, and when the zoomed page outgrows the pane the padding reaches `0` and `.main-body` scrolls sideways from the page's left edge. An open Excalidraw drawing or an HTML preview in view mode adds the `full` class to `.main-body` and uses the full main area width; Excalidraw keeps its own zoom, while HTML view handles its own preview zoom and the app's main zoom leaves it alone.
 
 ## Front-end layout
 
@@ -186,6 +192,10 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/excalidrawScene.ts` | Excalidraw scene stamp used to skip writes on zoom, scroll and selection |
 | `src/lib/fakeApi.ts` | In-memory adapter that implements `Api` for tests |
 | `src/lib/fileType.ts` | One extension table: kind, editability, language, filter group, media, drop safety, icons and icon tones |
+| `src/lib/vimRegisters.ts` | Vim register policy: which unnamed deletes go to the black hole, which edits reach the clipboard, and the linewise shape |
+| `src/lib/clipboard.ts` | The only OS clipboard seam: one serialized queue for reads and writes, platform line endings, retries and failure notices |
+| `src/lib/i18n.ts` | English source strings as keys, the Chinese and Japanese tables, and the active locale |
+| `src/lib/textFont.ts` | CSS font-family quoting and the text size clamp |
 | `src/lib/fileOperations.ts` | Create, rename, move, trash, paste, cut, copy, undo, clipboard, root guard and rollback |
 | `src/lib/findInView.ts` | Reading-view find marks, plus the range lookup used by the PDF find |
 | `src/lib/format.ts` | Shared size, date, deleted-at and recent-time text |
@@ -193,8 +203,9 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/languages.ts` | Lazy CodeMirror language loaders |
 | `src/lib/localStore.ts` | Root-scoped webview store for per-file data: wrapped entries, LRU metadata, count and byte caps, rename/move/sweep and root-id adoption |
 | `src/lib/bundleData.ts` | Collects the pen and table data for the files in a `.mdlite` export and restores it under the imported paths |
+| `src/lib/treeDrop.ts` | Drop point conversion and the row-to-folder rule shared by the native drop and the tree drag |
 | `src/lib/mainZoom.ts` | Main-area zoom limits, key and wheel steps, and the centred page layout math. `App.tsx` resets the zoom when the open file changes and leaves Excalidraw's own zoom alone. |
-| `src/lib/markdown.ts` | Markdown rendering and sanitizing, Shiki, Mermaid, diagram zoom and drag pan, image and table resizing, search highlights |
+| `src/lib/markdown.ts` | Markdown rendering and sanitizing, Shiki, Mermaid, the diagram zoom pill, maximize surface and drag pan, image and table resizing, search highlights |
 | `src/lib/overlayStore.ts` | Loads and saves a pen overlay per root and file, dropping the entry when the overlay is empty |
 | `src/lib/tableWidths.ts` | Markdown table column shares: content-based defaults, stored percentages and drag math |
 | `src/lib/tabs.ts` | Open-tab ordering: append or newest-first placement, activation, overflow and close neighbour |
@@ -211,7 +222,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/row.ts` | Row state classes, leading slots (with `rowLeading`, because only folder rows have a twisty slot), trailing text, activation and keyboard moves |
 | `src/lib/scroll.ts` | Smooth scrolling with reduced-motion support, and the half-page step |
 | `src/lib/selection.ts` | Cursor, anchor and marked rows for the tree, folder table and palette |
-| `src/lib/selftest.ts` | Packaged self-test and JSON report |
+| `src/lib/selftest.ts` | Packaged self-test and JSON report; it asks `selftest_gate` first and writes nothing when the run is not armed |
 | `src/lib/shortcutE2e.ts` | Packaged self-test suite for every keyboard shortcut |
 | `src/lib/session.ts` | Open document session: open, save, discard, dirty guard, conflict, scratch and the snapshot |
 | `src/lib/settings.ts` | Default application settings |
@@ -221,7 +232,8 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src/lib/useSelection.ts` | Selection snapshot bridge to React |
 | `src/lib/useSession.ts` | Session snapshot bridge to React |
 | `src/lib/useSnapshot.ts` | The single `useSyncExternalStore` adapter the three snapshot hooks share |
-| `src/lib/vim.ts` | Vim `:w`, save and system clipboard bridge, engine options and mapping registration || `src/lib/vimConfig.ts` | Derives the editor settings the Vim layer reads from the app settings |
+| `src/lib/vim.ts` | Vim `:w`, save and system clipboard bridge, engine options and mapping registration |
+| `src/lib/vimConfig.ts` | Derives the editor settings the Vim layer reads from the app settings |
 | `src/lib/vimKeys.ts` | Normalizes key notation and compiles the remap table |
 | `src/lib/vimKeymap.ts` | Converts key events and decides when a multi-key mapping buffers, dispatches or flushes |
 | `src/lib/documentUrl.ts` | Builds the asset URL an HTML preview iframe loads |
@@ -238,6 +250,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src-tauri/src/main.rs` | Binary entry point; calls `mdlite_lib::run()` |
 | `src-tauri/src/lib.rs` | Command handlers and app setup |
 | `src-tauri/src/bundle.rs` | `.mdlite` zip read and write: file listing, manifest, traversal checks and extraction |
+| `src-tauri/src/fonts.rs` | Installed font family names for the settings picker |
 | `src-tauri/src/error.rs` | `ApiError` and `ApiResult` |
 | `src-tauri/src/files.rs` | Read, write, conflict check, create, rename, transfer, trash, restore, upload |
 | `src-tauri/src/paths.rs` | Path jail, canonical relative paths, ignore rules, media name checks |
@@ -249,7 +262,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the three clipboard targets, `vim
 | `src-tauri/src/watch.rs` | Recursive watcher, debounce and `fs-change` event |
 | `src-tauri/build.rs` | Tauri build script |
 | `src-tauri/tauri.conf.json` | Window, CSP, asset protocol scope and bundle configuration |
-| `src-tauri/capabilities/default.json` | Window capabilities for core window actions, dialogs and clipboard text |
+| `src-tauri/capabilities/default.json` | Window capabilities for core window actions, dialogs and clipboard text and HTML |
 
 ## Concurrency and limits
 

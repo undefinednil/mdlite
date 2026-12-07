@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { RelPath } from '../../shared/types'
 import { ApiError, normalizeApiError, type RootApi } from '../api'
 import type { FolderChoice } from './dialogs'
@@ -187,7 +188,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     return {
       changes,
       failed,
-      status: `undid ${entry.label}`,
+      status: t('undid {label}', { label: entry.label }),
       error: null,
       createdKind: null,
     }
@@ -196,7 +197,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
   const undo = async (): Promise<FileOperationResult> => {
     if (!acquire()) return idle()
     const entry = undoStack[undoStack.length - 1]
-    if (!entry) return release({ ...idle(), status: 'nothing to undo' })
+    if (!entry) return release({ ...idle(), status: t('nothing to undo') })
     const root = ports.rootId()
     try {
       if (!(await ports.settle())) return release(idle())
@@ -211,7 +212,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     if (!acquire()) return idle()
     const root = ports.rootId()
     try {
-      const name = await ports.dialogs.askPrompt('New file name (end with / for a folder)')
+      const name = await ports.dialogs.askPrompt(t('New file name (end with / for a folder)'))
       if (!name) return release(idle())
       const isDir = name.endsWith('/')
       const clean = name.replace(/\/+$/, '')
@@ -221,13 +222,13 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
       const target = joinPath(dir, clean)
       const created = await ports.api.create(target, isDir ? 'dir' : 'file')
       undoStack.push({
-        label: `create ${created.path}`,
+        label: t('create {path}', { path: created.path }),
         steps: [{ kind: 'create', path: created.path }],
       })
       return release({
         changes: [{ from: null, to: created.path }],
         failed: [],
-        status: `created ${target}`,
+        status: t('created {path}', { path: target }),
         error: null,
         createdKind: isDir ? 'dir' : 'file',
       })
@@ -240,20 +241,20 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     if (!acquire()) return idle()
     const root = ports.rootId()
     try {
-      const next = await ports.dialogs.askPrompt('Rename to', baseName(path))
+      const next = await ports.dialogs.askPrompt(t('Rename to'), baseName(path))
       if (!next || next === baseName(path)) return release(idle())
       if (!(await ports.settle())) return release(idle())
       guard(root)
       const result = await ports.api.rename(path, next)
       await ports.session.rename(path, result.path)
       undoStack.push({
-        label: `rename ${path}`,
+        label: t('rename {path}', { path }),
         steps: [{ kind: 'rename', from: path, to: result.path }],
       })
       return release({
         changes: [{ from: path, to: result.path }],
         failed: [],
-        status: `renamed ${path}`,
+        status: t('renamed {path}', { path }),
         error: null,
         createdKind: null,
       })
@@ -320,20 +321,20 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
       }
       if (destination === null) return release(idle())
       if (blocked(destination)) {
-        return release(failure(new Error('cannot move an item into itself')))
+        return release(failure(new Error(t('cannot move an item into itself'))))
       }
       const moves = list
         .map((from) => ({ from, to: joinPath(destination, baseName(from)) }))
         .filter((item) => item.to !== item.from)
-      if (!moves.length) return release({ ...idle(), status: 'already in that folder' })
+      if (!moves.length) return release({ ...idle(), status: t('already in that folder') })
       const duplicate = moves.find(
         (item, index) => moves.findIndex((other) => other.to === item.to) !== index,
       )
       if (duplicate) {
-        return release(failure(new Error(`two items would use the same name: ${baseName(duplicate.from)}`)))
+        return release(failure(new Error(t('two items would use the same name: {name}', { name: baseName(duplicate.from) }))))
       }
       const clash = moves.find((item) => ports.exists(item.to))
-      if (clash) return release(failure(new Error(`target already exists: ${clash.to}`), [clash.to]))
+      if (clash) return release(failure(new Error(t('target already exists: {path}', { path: clash.to })), [clash.to]))
       if (!(await ports.settle())) return release(idle())
       guard(root)
 
@@ -365,15 +366,22 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
       }
 
       undoStack.push({
-        label: `move ${done.map((item) => baseName(item.from)).join(', ')}`,
+        label: t('move {names}', { names: done.map((item) => baseName(item.from)).join(', ') }),
         steps: done.map((item) => ({ kind: 'move' as const, from: item.from, to: item.to })),
       })
       return release({
         changes: done.map((item) => ({ from: item.from, to: item.to })),
         failed: [],
-        status: `moved ${moves.length === 1 ? baseName(moves[0].from) : `${moves.length} items`} to ${
-          destination || 'root'
-        }`,
+        status:
+          moves.length === 1
+            ? t('moved {name} to {folder}', {
+                name: baseName(moves[0].from),
+                folder: destination || t('root'),
+              })
+            : t('moved {count} items to {folder}', {
+                count: moves.length,
+                folder: destination || t('root'),
+              }),
         error: null,
         createdKind: null,
       })
@@ -395,7 +403,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     try {
       if (!list.length) return release(idle())
       const label = trashLabel(list)
-      if (!(await ports.dialogs.askConfirm(`Move ${label} to trash?`))) return release(idle())
+      if (!(await ports.dialogs.askConfirm(t('Move {name} to trash?', { name: label })))) return release(idle())
       if (!(await ports.settle())) return release(idle())
       guard(root)
 
@@ -426,7 +434,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
 
       for (const item of done) await ports.session.remove(item.original)
       undoStack.push({
-        label: `trash ${label}`,
+        label: t('trash {name}', { name: label }),
         steps: done.map((item) => ({
           kind: 'trash' as const,
           original: item.original,
@@ -436,7 +444,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
       return release({
         changes: done.map((item) => ({ from: item.original, to: null })),
         failed: [],
-        status: `trashed ${label}`,
+        status: t('trashed {name}', { name: label }),
         error: null,
         createdKind: null,
       })
@@ -449,14 +457,14 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     if (busy) return idle()
     clipboard = { path, mode: 'cut' }
     publish()
-    return { ...idle(), status: `cut ${path}` }
+    return { ...idle(), status: t('cut {path}', { path }) }
   }
 
   const copy = (path: RelPath): FileOperationResult => {
     if (busy) return idle()
     clipboard = { path, mode: 'copy' }
     publish()
-    return { ...idle(), status: `copied ${path}` }
+    return { ...idle(), status: t('copied {path}', { path }) }
   }
 
   const paste = async (dir: RelPath): Promise<FileOperationResult> => {
@@ -467,7 +475,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
     try {
       const to = joinPath(dir, baseName(entry.path))
       if (to === entry.path || to.startsWith(`${entry.path}/`)) {
-        return release(failure(new Error('cannot paste an item into itself'), [entry.path]))
+        return release(failure(new Error(t('cannot paste an item into itself')), [entry.path]))
       }
       if (!(await ports.settle())) return release(idle())
       guard(root)
@@ -478,7 +486,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
         publish()
       }
       undoStack.push({
-        label: `paste ${result.path}`,
+        label: t('paste {path}', { path: result.path }),
         steps: [{ kind: 'paste', from: entry.path, to: result.path, copy: entry.mode === 'copy' }],
       })
       return release({
@@ -488,7 +496,7 @@ export function createFileOperations(ports: FileOperationPorts): FileOperations 
             : { from: null, to: result.path },
         ],
         failed: [],
-        status: `pasted into ${dir || 'root'}`,
+        status: t('pasted into {folder}', { folder: dir || t('root') }),
         error: null,
         createdKind: null,
       })

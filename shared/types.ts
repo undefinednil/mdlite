@@ -62,9 +62,13 @@ export interface InfoResponse {
   recent: RootedPath[]
 }
 
+export interface SelfTestGate {
+  allowed: boolean
+  reason: string
+}
+
 export type LineNumberMode = 'off' | 'absolute' | 'relative'
-export type RegisterTarget = 'unnamed' | 'clipboard' | 'blackhole'
-export type PasteSource = 'unnamed' | 'clipboard'
+export type Locale = 'en' | 'zh' | 'ja'
 export type VimRemapMode = 'normal' | 'visual' | 'insert' | 'operator'
 
 export interface VimRemap {
@@ -76,13 +80,13 @@ export interface VimRemap {
 export interface AppSettings {
   vimEnabled: boolean
   vimLeader: string
-  vimYankTarget: RegisterTarget
-  vimDeleteTarget: RegisterTarget
-  vimPasteSource: PasteSource
+  vimDeleteToBlackhole: boolean
+  vimUseSystemClipboard: boolean
   vimKeepSelection: boolean
   vimRemaps: VimRemap[]
   scrollOff: number
   lineNumbers: LineNumberMode
+  showLineNumbers: boolean
   tabSize: number
   indentWidth: number
   insertSpaces: boolean
@@ -96,6 +100,9 @@ export interface AppSettings {
   showPenButton: boolean
   hideDsStore: boolean
   pdfThumbnails: boolean
+  language: Locale
+  fontFamily: string
+  fontSize: number
   tabsEnabled: boolean
   tabLimit: boolean
   shortcuts: Record<string, string>
@@ -104,6 +111,8 @@ export interface AppSettings {
 export interface SettingsResponse {
   settings: AppSettings
   path: AbsPath
+  /** The OS the Rust side reports ("macos" | "windows" | "linux" at runtime). */
+  platform: string
 }
 
 export interface TrashEntry {

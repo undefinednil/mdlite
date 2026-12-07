@@ -196,7 +196,7 @@ test('file operations keep their names and argument keys', async () => {
 
 test('search and settings keep their names and argument keys', async () => {
   const settings = { ...defaultAppSettings }
-  const response = { settings, path: '/fake/mdlite.json' }
+  const response = { settings, path: '/fake/mdlite.json', platform: 'macos' }
   const { client, calls } = createRecordingClient({
     search_grep: { files: [], truncated: false, tookMs: 0 },
     settings_get: response,

@@ -97,6 +97,49 @@ test('a mermaid diagram zooms in, out and back to 100%', () => {
   assert.equal(reset.textContent, '100%')
 })
 
+test('a mermaid diagram maximizes over the main area and restores', () => {
+  const main = document.createElement('div')
+  main.className = 'main'
+  document.body.appendChild(main)
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML = '<svg width="400" viewBox="0 0 400 200"><rect width="400" height="200"></rect></svg>'
+  document.body.appendChild(host)
+
+  attachMermaidZoom(host)
+  const block = host.parentElement as HTMLElement
+  const toggle = block.querySelector<HTMLButtonElement>('[aria-label="Maximize diagram"]')
+  assert.ok(toggle)
+
+  toggle.click()
+  const overlay = document.querySelector<HTMLElement>('.diagram-max')
+  assert.ok(overlay)
+  assert.equal(overlay.parentElement, main)
+  assert.equal(overlay.contains(host), true)
+  assert.equal(block.parentElement, overlay)
+  assert.equal(document.querySelector('.markdown .mermaid'), null)
+  assert.equal(toggle.getAttribute('aria-label'), 'Minimize diagram')
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true')
+  assert.equal(overlay.querySelector('[aria-pressed="true"]'), toggle)
+
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  assert.equal(document.querySelector('.diagram-max'), null)
+  assert.equal(block.parentElement, document.body)
+  assert.equal(host.parentElement, block)
+  assert.equal(toggle.getAttribute('aria-label'), 'Maximize diagram')
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false')
+
+  toggle.click()
+  const minimize = document.querySelector<HTMLButtonElement>('[aria-label="Minimize diagram"]')
+  assert.ok(minimize)
+  minimize.click()
+  assert.equal(document.querySelector('.diagram-max'), null)
+  assert.equal(host.parentElement, block)
+
+  block.remove()
+  main.remove()
+})
+
 test('a mermaid error block gets no zoom controls', () => {
   const host = document.createElement('div')
   host.className = 'mermaid mermaid-error'

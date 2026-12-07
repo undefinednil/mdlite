@@ -7,6 +7,7 @@ import {
   contentHash,
   fileName,
   isSameOrInside,
+  nativePath,
   pasteDirectory,
   relPath,
   remapPath,
@@ -61,6 +62,32 @@ test('remaps a path and its descendants', () => {
   assert.equal(remapPath(relPath('docs/a.md'), relPath('docs'), relPath('notes')), 'notes/a.md')
   assert.equal(remapPath(relPath('docs'), relPath('docs'), relPath('notes')), 'notes')
   assert.equal(remapPath(relPath('other/a.md'), relPath('docs'), relPath('notes')), 'other/a.md')
+})
+
+test('leaves a POSIX or relative path alone for the native shell', () => {
+  assert.equal(nativePath('/vault/notes/a.md'), '/vault/notes/a.md')
+  assert.equal(nativePath('/vault/'), '/vault/')
+  assert.equal(nativePath('//Users/me/notes'), '//Users/me/notes')
+  assert.equal(nativePath('notes/a.md'), 'notes/a.md')
+  assert.equal(nativePath('notes'), 'notes')
+})
+
+test('spells a Windows path with backslashes and no trailing separator', () => {
+  assert.equal(nativePath('C:\\vault\\notes/a.md'), 'C:\\vault\\notes\\a.md')
+  assert.equal(nativePath('C:/vault/notes/a.md'), 'C:\\vault\\notes\\a.md')
+  assert.equal(nativePath('C:\\vault\\notes\\'), 'C:\\vault\\notes')
+  assert.equal(nativePath('C:/vault/notes/'), 'C:\\vault\\notes')
+})
+
+test('keeps a Windows drive root absolute', () => {
+  assert.equal(nativePath('C:\\'), 'C:\\')
+  assert.equal(nativePath('C:/'), 'C:\\')
+  assert.equal(nativePath('D:\\/'), 'D:\\')
+})
+
+test('keeps the leading \\\\ of a UNC path', () => {
+  assert.equal(nativePath('\\\\server\\share/notes/a.md'), '\\\\server\\share\\notes\\a.md')
+  assert.equal(nativePath('\\\\server\\share\\notes\\'), '\\\\server\\share\\notes')
 })
 
 test('content hashes are stable and distinct', () => {

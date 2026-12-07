@@ -62,17 +62,23 @@ test('register prefixes are rejected', () => {
   assert.equal(hasRegisterPrefix(':noh<CR>'), false)
 })
 
-test('remaps with a register prefix are skipped', () => {
+test('a register prefix is rejected on the left and kept on the right', () => {
   const compiled = compileRemaps(
     [
       { mode: 'normal', lhs: 'X', rhs: '"+x' },
+      { mode: 'normal', lhs: '"+Y', rhs: 'dd' },
       { mode: 'normal', lhs: '<leader>d', rhs: 'dd' },
+      { mode: 'normal', lhs: '<leader>D', rhs: '"_dd' },
     ],
     'Space',
   )
   assert.deepEqual(
     compiled.map((mapping) => [mapping.lhs, mapping.rhs]),
-    [['<Space>d', 'dd']],
+    [
+      ['X', '"+x'],
+      ['<Space>d', 'dd'],
+      ['<Space>D', '"_dd'],
+    ],
   )
 })
 

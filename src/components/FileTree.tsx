@@ -8,6 +8,7 @@ import {
   baseName,
   dirname,
   globToRegExp,
+  nativePath,
   pasteDirectory,
   relPath,
   remapPath,
@@ -15,9 +16,12 @@ import {
   rootedPath,
 } from '../lib/paths'
 import { revealLabel } from '../lib/platform'
+import { t } from '../lib/i18n'
+import { writeClipboardText } from '../lib/clipboard'
 import { rowActivation, rowKeyMove, rowLeading, rowMoveIndex, rowView } from '../lib/row'
 import { createSelection } from '../lib/selection'
 import { matchesBinding, matchesCommand } from '../lib/shortcuts'
+import { dropFolderFor } from '../lib/treeDrop'
 import {
   defaultSortDirection,
   flattenTree,
@@ -90,6 +94,7 @@ interface Props {
   onFocusRoot: (rootId: string) => void
   onExportBundle: (rootId: string, path: RelPath) => void
   onImportBundle: (rootId: string, dir: RelPath) => void
+  nativeDropTarget?: string | null
 }
 
 interface ContextMenuState {
@@ -137,6 +142,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
   onFocusRoot,
   onExportBundle,
   onImportBundle,
+  nativeDropTarget,
 }: Props, ref) {
   const [filter, setFilter] = useState('')
   const [filterMode, setFilterMode] = useState<'contains' | 'glob' | 'regex'>('contains')
@@ -586,26 +592,39 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
     return rootId
   }
 
+  const lastRowAbove = (y: number): HTMLElement | null => {
+    let above: HTMLElement | null = null
+    for (const row of document.querySelectorAll<HTMLElement>('.tree-row[data-root-id]')) {
+      if (row.getBoundingClientRect().bottom <= y) above = row
+      else break
+    }
+    return above
+  }
+
+  const rowFolder = (row: HTMLElement) =>
+    dropFolderFor({
+      rootId: row.dataset.rootId ?? focusedRootId,
+      path: row.dataset.path ?? '',
+      dir: row.dataset.type === 'dir',
+    })
+
   const dropHit = (
     x: number,
     y: number,
   ): { rootId: string; path: RelPath; dir: boolean } | null => {
     const element = document.elementFromPoint(x, y)
-    const row = element?.closest<HTMLElement>('.tree-row')
-    if (row?.dataset.rootId !== undefined) {
-      return {
-        rootId: row.dataset.rootId,
-        path: relPath(row.dataset.path ?? ''),
-        dir: row.dataset.type === 'dir',
-      }
+    const row = element?.closest<HTMLElement>('.tree-row[data-root-id]')
+    if (row) {
+      const folder = rowFolder(row)
+      return { rootId: folder.rootId, path: folder.dir, dir: true }
     }
     if (element?.closest('.tree-scroll')) {
-      const rootId = rootAtY(y)
-      return {
-        rootId,
-        path: relPath(''),
-        dir: true,
+      const above = lastRowAbove(y)
+      if (above) {
+        const folder = rowFolder(above)
+        return { rootId: folder.rootId, path: folder.dir, dir: true }
       }
+      return { rootId: rootAtY(y), path: relPath(''), dir: true }
     }
     return null
   }
@@ -692,12 +711,10 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
   const copyPath = async (row: Row) => {
     const absolute = rootApis.get(row.rootId)?.absolutePath(row.node.path)
     if (!absolute) return
-    try {
-      await navigator.clipboard.writeText(absolute)
-      setStatus(`copied path ${absolute}`)
-    } catch {
-      onError('Could not copy path')
-    }
+    const native = nativePath(absolute)
+    const ok = await writeClipboardText(native)
+    if (!ok) return
+    setStatus(t('copied path {path}', { path: native }))
   }
 
   const reveal = async (row: Row) => {
@@ -706,7 +723,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
     try {
       await rootApi.reveal(row.node.path)
     } catch {
-      onError('Could not show this file in the file manager')
+      onError(t('Could not show this file in the file manager'))
     }
   }
 
@@ -944,26 +961,26 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
       ? [
           {
             key: 'newFile',
-            label: 'New file',
+            label: t('New file'),
             icon: 'note_add',
             action: () => void newEntry(menuTarget.rootId, menuTarget.path),
           },
           {
             key: 'paste',
-            label: 'Paste',
+            label: t('Paste'),
             icon: 'content_paste',
             disabled: !operationsFor(menuTarget.rootId).getSnapshot().clipboard,
             action: () => void pasteInto(menuTarget.rootId, menuTarget.path),
           },
           {
             key: 'exportBundle',
-            label: 'Export as .mdlite…',
+            label: t('Export as .mdlite…'),
             icon: 'archive',
             action: () => onExportBundle(menuTarget.rootId, menuTarget.path),
           },
           {
             key: 'importBundle',
-            label: 'Import .mdlite…',
+            label: t('Import .mdlite…'),
             icon: 'unarchive',
             action: () => onImportBundle(menuTarget.rootId, menuTarget.path),
           },
@@ -971,7 +988,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
       : [
           {
             key: 'newFile',
-            label: 'New file',
+            label: t('New file'),
             icon: 'note_add',
             action: () => {
               const dir = pasteDirectory(menuTarget.path, menuTarget.type, relPath(''))
@@ -980,7 +997,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'copy',
-            label: 'Copy',
+            label: t('Copy'),
             icon: 'content_copy',
             disabled: menuTarget.root,
             action: () => {
@@ -993,7 +1010,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'paste',
-            label: 'Paste',
+            label: t('Paste'),
             icon: 'content_paste',
             disabled: !operationsFor(menuTarget.rootId).getSnapshot().clipboard,
             action: () => {
@@ -1003,7 +1020,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'rename',
-            label: 'Rename',
+            label: t('Rename'),
             icon: 'edit',
             disabled: menuTarget.root,
             action: () => {
@@ -1016,13 +1033,13 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'exportBundle',
-            label: 'Export as .mdlite…',
+            label: t('Export as .mdlite…'),
             icon: 'archive',
             action: () => onExportBundle(menuTarget.rootId, menuTarget.path),
           },
           {
             key: 'importBundle',
-            label: 'Import .mdlite…',
+            label: t('Import .mdlite…'),
             icon: 'unarchive',
             action: () =>
               onImportBundle(
@@ -1032,7 +1049,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'delete',
-            label: 'Move to trash',
+            label: t('Move to trash'),
             icon: 'delete',
             danger: true,
             disabled: menuTarget.root,
@@ -1044,7 +1061,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'move',
-            label: 'Move',
+            label: t('Move'),
             icon: 'drive_file_move',
             disabled: menuTarget.root,
             action: () => {
@@ -1057,7 +1074,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'reveal',
-            label: revealLabel(),
+            label: t(revealLabel()),
             icon: 'open_in_new',
             action: () => {
               const row = rows.find(
@@ -1069,7 +1086,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           },
           {
             key: 'copyPath',
-            label: 'Copy path',
+            label: t('Copy path'),
             icon: 'link',
             action: () => {
               const row = rows.find(
@@ -1082,13 +1099,15 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
         ]
     : []
 
+  const activeDropTarget = dropTarget ?? nativeDropTarget ?? null
+
   return (
     <div className="tree">
       <div className="tree-filters">
         <div className="tree-filter-row">
           <input
             className={`tree-filter-input ${filterMode !== 'contains' ? 'mono' : ''}`}
-            placeholder={filterMode === 'glob' ? '**/*.md' : filterMode === 'regex' ? 'docs/(spaces|tenant)' : 'Filter files'}
+            placeholder={filterMode === 'glob' ? '**/*.md' : filterMode === 'regex' ? 'docs/(spaces|tenant)' : t('Filter files')}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             spellCheck={false}
@@ -1096,7 +1115,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
           <button
             type="button"
             className={`filter-mode ${filterMode}`}
-            title="Match mode: contains, glob, regex"
+            title={t('Match mode: contains, glob, regex')}
             onClick={() =>
               setFilterMode((mode) => (mode === 'contains' ? 'glob' : mode === 'glob' ? 'regex' : 'contains'))
             }
@@ -1110,10 +1129,10 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
             className="tree-sort"
             value={sort}
             onChange={(event) => setSort(event.target.value as TreeSortKey)}
-            title="Sort"
+            title={t('Sort')}
           >
-            <option value="name">Name</option>
-            <option value="modified">Modified</option>
+            <option value="name">{t('Name')}</option>
+            <option value="modified">{t('Modified')}</option>
           </select>
 
           <div className="chip-group">
@@ -1123,9 +1142,9 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
                 type="button"
                 className={`chip ${timeFilter === value ? 'active' : ''}`}
                 onClick={() => setTimeFilter(value)}
-                title={value === 'custom' ? 'Pick a date range' : `Modified ${value === 'all' ? 'any time' : `in the last ${value}`}`}
+                title={value === 'custom' ? t('Pick a date range') : value === 'all' ? t('Modified any time') : t('Modified in the last {range}', { range: value })}
               >
-                {value === 'all' ? 'All' : value === 'custom' ? 'range' : value}
+                {value === 'all' ? t('All') : value === 'custom' ? t('range') : value}
               </button>
             ))}
           </div>
@@ -1134,7 +1153,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
             type="button"
             className={`chip filter-toggle ${showMore || activeFilterCount > 0 ? 'active' : ''}`}
             onClick={() => setShowMore((value) => !value)}
-            title="More filters"
+            title={t('More filters')}
           >
             <span className="material-symbols-rounded">tune</span>
             {activeFilterCount > 0 ? activeFilterCount : ''}
@@ -1148,7 +1167,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
               className="date-input"
               value={rangeFrom}
               onChange={(event) => setRangeFrom(event.target.value)}
-              aria-label="Modified from"
+              aria-label={t('Modified from')}
             />
             <span className="range-sep">→</span>
             <input
@@ -1156,7 +1175,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
               className="date-input"
               value={rangeTo}
               onChange={(event) => setRangeTo(event.target.value)}
-              aria-label="Modified to"
+              aria-label={t('Modified to')}
             />
           </div>
         )}
@@ -1164,7 +1183,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
         {showMore && (
           <div className="tree-more">
             <div className="more-group">
-              <span className="more-label">Kind</span>
+              <span className="more-label">{t('Kind')}</span>
               <div className="chip-group wrap">
                 {KIND_LABELS.map((kind) => (
                   <button
@@ -1173,14 +1192,14 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
                     className={`chip ${kinds.has(kind.key) ? 'active' : ''}`}
                     onClick={() => toggleKind(kind.key)}
                   >
-                    {kind.label}
+                    {t(kind.label)}
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="more-group">
-              <span className="more-label">Size</span>
+              <span className="more-label">{t('Size')}</span>
               <div className="chip-group wrap">
                 {SIZE_LABELS.map((size) => (
                   <button
@@ -1189,7 +1208,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
                     className={`chip ${sizeBucket === size.key ? 'active' : ''}`}
                     onClick={() => setSizeBucket(size.key)}
                   >
-                    {size.label}
+                    {t(size.label)}
                   </button>
                 ))}
               </div>
@@ -1197,7 +1216,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
 
             {activeFilterCount > 0 && (
               <button type="button" className="clear-filters" onClick={clearFilters}>
-                Clear all filters
+                {t('Clear all filters')}
               </button>
             )}
           </div>
@@ -1206,7 +1225,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
 
       <div
         className={`tree-scroll${
-          dropTarget !== null && dropTarget.endsWith('\u0000') ? ' drop-root' : ''
+          activeDropTarget !== null && activeDropTarget.endsWith('\u0000') ? ' drop-root' : ''
         }`}
         ref={scrollRef}
         tabIndex={0}
@@ -1234,7 +1253,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
         }}
       >
         {rows.length === 0 ? (
-          <div className="tree-empty">No matches</div>
+          <div className="tree-empty">{t('No matches')}</div>
         ) : (
           <div style={{ height: rows.length * ROW, position: 'relative' }}>
             {visible.map((row, offset) => {
@@ -1267,7 +1286,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
                   currentDir: isCurrentDir,
                   cut: isCut,
                   context: isContext,
-                  dropTarget: dropTarget === key,
+                  dropTarget: activeDropTarget === key,
                 },
               })
               const { twisty, icon } = rowLeading(view)

@@ -67,7 +67,7 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 - Check Settings → Vim. Vim keybindings must be on.
 - Remaps are stored in the app settings, not read from `~/.vimrc`. Add them in Settings → Vim with a mode, a left-hand side and a right-hand side. `<leader>` is accepted on both sides.
 - `tabstop`, `shiftwidth`, `expandtab` and line numbers are applied directly. Word wrap comes from the Settings toggle. `scrolloff`, persistent undo and the other Vim options are not supported.
-- The `vim` badge tooltip lists the leader, the clipboard targets and the remap count.
+- The `vim` badge tooltip lists the leader, the two clipboard switches and the remap count.
 
 ## Content search finds nothing
 
@@ -144,11 +144,11 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 
 **Fix:** The app reads extensionless files as text only when the bytes are valid UTF-8 and contain no NUL bytes. Otherwise it treats the file as binary and shows the card with **Open with default app**. This check happens on read, so the tree cannot know in advance.
 
-## External links do nothing
+## External links open in the browser
 
-**Cause:** The app does not open external `http` and `https` links in the system browser yet.
+**Cause:** External `http` and `https` links are handed to the system browser, so nothing happens inside the app window.
 
-**Fix:** Copy the URL from the Markdown source until link opening is added. This is a known gap, not a setting.
+**Fix:** This is expected. Relative links between notes open inside the app; only external links leave it.
 
 ## Reset the root list and settings
 

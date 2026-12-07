@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import {
   forwardRef,
   useCallback,
@@ -179,7 +180,7 @@ function PdfPage({ pdf, pageNumber, scale, placeholder, onTextRendered }: PagePr
       data-pdf-page={pageNumber}
       style={{ width: `${size.width}px`, height: `${size.height}px` }}
       role="group"
-      aria-label={`Page ${pageNumber}`}
+      aria-label={t('Page {number}', { number: pageNumber })}
     >
       <canvas ref={canvasRef} className="pdf-canvas" aria-hidden="true" />
       <div ref={textRef} className="pdf-text-layer" />
@@ -300,14 +301,14 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
     void (async () => {
       try {
         const response = await fetch(url, { signal: controller.signal })
-        if (!response.ok) throw new Error(`Could not read this PDF (${response.status}).`)
+        if (!response.ok) throw new Error(t('Could not read this PDF ({status}).', { status: response.status }))
         const length = Number(response.headers.get('content-length') ?? '0')
         if (length > MAX_PDF_BYTES) {
-          throw new Error('This PDF is larger than 200 MB and cannot be displayed.')
+          throw new Error(t('This PDF is larger than 200 MB and cannot be displayed.'))
         }
         const data = new Uint8Array(await response.arrayBuffer())
         if (data.byteLength > MAX_PDF_BYTES) {
-          throw new Error('This PDF is larger than 200 MB and cannot be displayed.')
+          throw new Error(t('This PDF is larger than 200 MB and cannot be displayed.'))
         }
         if (cancelled) return
         const base = assetBase()
@@ -333,7 +334,7 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
       } catch (reason) {
         if (cancelled) return
         if (reason instanceof Error && reason.name === 'PasswordException') {
-          setError('This PDF is password protected.')
+          setError(t('This PDF is password protected.'))
         } else {
           setError(reason instanceof Error ? reason.message : String(reason))
         }
@@ -681,7 +682,7 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
           ref={thumbsRef}
           className="pdf-thumbs"
           style={thumbHeight > 0 ? { height: `${thumbHeight}px` } : undefined}
-          aria-label="Page thumbnails"
+          aria-label={t('Page thumbnails')}
           onScroll={(event) =>
             updateThumbRange(event.currentTarget.scrollTop, event.currentTarget.clientHeight)
           }
@@ -695,7 +696,7 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
                   <button
                     type="button"
                     className={`pdf-thumb${pageNumber === activePage ? ' active' : ''}`}
-                    aria-label={`Page ${pageNumber}`}
+                    aria-label={t('Page {number}', { number: pageNumber })}
                     aria-current={pageNumber === activePage ? 'page' : undefined}
                     onClick={() => scrollToPage(pageNumber)}
                   >
@@ -725,10 +726,10 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
           <div className="pdf-message">
             <span className="material-symbols-rounded pdf-message-icon">picture_as_pdf</span>
             <p>{error}</p>
-            <p className="muted">The PDF could not be displayed.</p>
+            <p className="muted">{t('The PDF could not be displayed.')}</p>
           </div>
         ) : !pdf || !pageSize || !(scale > 0) ? (
-          <div className="pdf-message muted">Loading PDF…</div>
+          <div className="pdf-message muted">{t('Loading PDF…')}</div>
         ) : (
           <div
             className="pdf-stack"

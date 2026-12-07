@@ -154,7 +154,7 @@ This catches target-specific code errors but does not produce an installer. Buil
 
 ## Self-test
 
-The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, tabs switching and closing, the pen shortcut and persistence, editor pen zoom, Mermaid diagram zoom and drag-pan, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
+The self-test runs inside a packaged build and writes a JSON report. `npm run e2e` builds the packaged app with the self-test flag, runs it against a throwaway vault, and fails when any keyboard-shortcut check fails. The suite renames, moves, creates and trashes files in the active root, so the build is inert until it is armed: `runSelfTest` asks `selftest_gate` first and returns without touching a file unless `MDLITE_SELFTEST=1`, `MDLITE_CONFIG` names a throwaway config, `MDLITE_ROOT` names a folder, and that folder is the active root. An e2e build that is opened by hand therefore does nothing. The shortcut suite covers every command in the shortcut catalogue, plus the recent-file cycle, button and Ctrl+N/Ctrl+P menu keys, two active roots as normal root rows with file creation, root visibility toggles, root search toggles, tree drag-move, a native file drop, page close, sidebar width, view-button toggles, tabs switching and closing, the pen shortcut and persistence, editor pen zoom, Mermaid diagram zoom and drag-pan, Ctrl+U and Escape. The `tree.dragMove` check drives the tree's pointer drag, `asset.text` reads a file through the same asset URL that external drops use, and `drop.native` emits Tauri's drag-drop event with an absolute path and verifies the temporary file opens. `tauriConfig.test.ts` guards the `dragDropEnabled: true` setting that keeps external drops flowing. On macOS the runner brings the spawned window to the front; a background webview throttles timers, and the self-test would not finish. The first run compiles the release app; later runs can reuse the build with `MDLITE_E2E_SKIP_BUILD=1 npm run e2e`.
 
 The manual steps remain useful when you want to inspect the full report:
 
@@ -175,12 +175,15 @@ The manual steps remain useful when you want to inspect the full report:
 3. Run the packaged app with the throwaway config and root:
 
    ```bash
+   MDLITE_SELFTEST=1 \
    MDLITE_CONFIG=/tmp/mdlite-selftest.json \
    MDLITE_ROOT=/tmp/mdlite-selftest-vault \
    ./src-tauri/target/release/bundle/macos/mdlite.app/Contents/MacOS/mdlite
    ```
 
-4. Read `/tmp/mdlite-selftest-vault/temp/__selftest.json`. `runSelfTest` calls `info`, `tree`, then `read` and `rawUrl` only when the tree has a file, `grep`, `assetImage`, `settings`, `write`, `dialogs`, and a `ui` block with tree rows, folder rows and the brand text. The `shortcuts` array records one `{ id, pass, detail }` entry for every shortcut check.
+   Without `MDLITE_SELFTEST=1` the packaged build starts normally and the suite never runs.
+
+4. Read `/tmp/mdlite-selftest-vault/temp/__selftest.json`. `runSelfTest` asks `selftest_gate` first, then calls `info`, `tree`, then `read` and `rawUrl` only when the tree has a file, `grep`, `assetImage`, `settings`, `write`, `dialogs`, and a `ui` block with tree rows, folder rows and the brand text. The `shortcuts` array records one `{ id, pass, detail }` entry for every shortcut check.
 
 5. Quit the app, delete the temporary vault and rebuild without the flag:
 
@@ -226,7 +229,8 @@ There is no lint step; typecheck and tests are the gate.
 |---|---|
 | `MDLITE_CONFIG` | Path to the config file instead of `~/.config/mdlite/mdlite.json`; also skips the legacy import |
 | `MDLITE_ROOT` | Root folder used to seed the config when it does not exist |
-| `VITE_MDLITE_SELFTEST` | Build-time flag; `1` enables the self-test import |
+| `MDLITE_SELFTEST` | Runtime switch; `1` lets a self-test build run its suite, and only when `MDLITE_CONFIG` and `MDLITE_ROOT` make the run throwaway |
+| `VITE_MDLITE_SELFTEST` | Build-time flag; `1` includes the self-test code in the build |
 
 ## Code map
 

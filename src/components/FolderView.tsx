@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RelPath, TreeNode } from '../../shared/types'
 import { formatKind } from '../lib/fileType'
@@ -193,7 +194,7 @@ export function FolderView({
                 Name {sort.key === 'name' && <span className="sort-mark">{sort.direction === 'asc' ? '▲' : '▼'}</span>}
               </button>
             </th>
-            <th className="col-kind">Kind</th>
+            <th className="col-kind">{t('Kind')}</th>
             <th
               className={`col-size ${sort.key === 'size' ? 'sorted' : ''}`}
               aria-sort={sort.key === 'size' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -219,7 +220,7 @@ export function FolderView({
                 <span className="material-symbols-rounded file-icon tone-folder">drive_folder_upload</span>
                 <span className="file-name">..</span>
               </td>
-              <td className="col-kind">Parent folder</td>
+              <td className="col-kind">{t('Parent folder')}</td>
               <td className="col-size" />
               <td className="col-time" />
             </tr>
@@ -233,7 +234,7 @@ export function FolderView({
               type: node.type,
               state: { active: cursorIndex === index, dir: isDir },
               trailing: [
-                isDir ? 'Folder' : formatKind(node.path),
+                isDir ? t('Folder') : t(formatKind(node.path)),
                 isDir ? '—' : formatSize(node.size),
                 formatDate(node.mtime),
               ],
@@ -275,7 +276,7 @@ export function FolderView({
           {entries.length === 0 && (
             <tr>
               <td colSpan={4} className="empty-row">
-                This folder is empty
+                {t('This folder is empty')}
               </td>
             </tr>
           )}

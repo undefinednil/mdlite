@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useEffect, useRef } from 'react'
 
 interface Props {
@@ -22,14 +23,14 @@ export function FindBar({ value, index, total, focusTick, onChange, onNext, onPr
   }, [focusTick])
 
   return (
-    <div className="find-bar" role="search" aria-label="Find in file">
+    <div className="find-bar" role="search" aria-label={t('Find in file')}>
       <span className="material-symbols-rounded find-bar-icon">search</span>
       <input
         ref={inputRef}
         className="text-input find-bar-input"
         value={value}
-        placeholder="Find in file"
-        aria-label="Find in file"
+        placeholder={t('Find in file')}
+        aria-label={t('Find in file')}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -49,8 +50,8 @@ export function FindBar({ value, index, total, focusTick, onChange, onNext, onPr
       <button
         type="button"
         className="icon-btn"
-        title="Previous match"
-        aria-label="Previous match"
+        title={t('Previous match')}
+        aria-label={t('Previous match')}
         disabled={!total}
         onClick={onPrevious}
       >
@@ -59,14 +60,14 @@ export function FindBar({ value, index, total, focusTick, onChange, onNext, onPr
       <button
         type="button"
         className="icon-btn"
-        title="Next match"
-        aria-label="Next match"
+        title={t('Next match')}
+        aria-label={t('Next match')}
         disabled={!total}
         onClick={onNext}
       >
         <span className="material-symbols-rounded">keyboard_arrow_down</span>
       </button>
-      <button type="button" className="icon-btn" title="Close find" aria-label="Close find" onClick={onClose}>
+      <button type="button" className="icon-btn" title={t('Close find')} aria-label={t('Close find')} onClick={onClose}>
         <span className="material-symbols-rounded">close</span>
       </button>
     </div>

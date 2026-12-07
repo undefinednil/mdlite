@@ -1,6 +1,7 @@
 mod bundle;
 mod error;
 mod files;
+mod fonts;
 mod paths;
 mod recent;
 mod search;
@@ -19,7 +20,7 @@ use crate::files::{FileDoc, SaveResult};
 use crate::search::GrepResponse;
 use crate::settings::AppSettings;
 use crate::recent::RecentFile;
-use crate::state::{AppState, RootEntry};
+use crate::state::{AppState, RootEntry, SelfTestGate};
 use crate::tree::TreeNode;
 
 #[derive(Serialize)]
@@ -48,6 +49,7 @@ struct RootsResponse {
 struct SettingsResponse {
     settings: AppSettings,
     path: String,
+    platform: String,
 }
 
 fn root_of(state: &State<'_, AppState>, id: &str) -> ApiResult<PathBuf> {
@@ -84,6 +86,17 @@ fn info(state: State<'_, AppState>) -> ApiResult<InfoResponse> {
         active,
         recent: state.recent(),
     })
+}
+
+#[tauri::command]
+fn selftest_gate(state: State<'_, AppState>) -> SelfTestGate {
+    let armed = std::env::var("MDLITE_SELFTEST").ok().as_deref() == Some("1");
+    let config = std::env::var_os("MDLITE_CONFIG").map(PathBuf::from);
+    let root = std::env::var("MDLITE_ROOT")
+        .ok()
+        .and_then(|value| state::real_dir(&value).ok());
+    let active: Vec<PathBuf> = state.active_root_paths();
+    state::self_test_gate(armed, config.as_deref(), root.as_deref(), &active)
 }
 
 #[tauri::command]
@@ -386,6 +399,16 @@ fn bundle_import(
     )
 }
 
+#[tauri::command(async)]
+fn settings_import_file(path: String) -> ApiResult<AppSettings> {
+    settings::read_settings_file(&PathBuf::from(path))
+}
+
+#[tauri::command(async)]
+fn list_fonts() -> Vec<String> {
+    fonts::system_fonts()
+}
+
 #[tauri::command]
 fn recent_set(state: State<'_, AppState>, items: Vec<RecentFile>) -> ApiResult<RecentResponse> {
     let recent = state.set_recent(items)?;
@@ -397,6 +420,7 @@ fn settings_get(state: State<'_, AppState>) -> ApiResult<SettingsResponse> {
     Ok(SettingsResponse {
         settings: state.settings()?,
         path: state::config_path().to_string_lossy().to_string(),
+        platform: std::env::consts::OS.to_string(),
     })
 }
 
@@ -406,6 +430,7 @@ fn settings_set(state: State<'_, AppState>, settings: AppSettings) -> ApiResult<
     Ok(SettingsResponse {
         settings: saved,
         path: state::config_path().to_string_lossy().to_string(),
+        platform: std::env::consts::OS.to_string(),
     })
 }
 
@@ -419,6 +444,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             info,
+            selftest_gate,
             root_add,
             root_set_active,
             root_set_search,
@@ -442,6 +468,8 @@ pub fn run() {
             bundle_files,
             bundle_export,
             bundle_import,
+            settings_import_file,
+            list_fonts,
             recent_set,
             settings_get,
             settings_set

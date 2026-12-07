@@ -95,7 +95,9 @@ export function compileRemaps(remaps: VimRemap[], leader: string): VimMapping[] 
   const normalizedLeader = normalizeLeader(leader)
   const compiled = new Map<string, VimMapping>()
   for (const remap of remaps) {
-    if (hasRegisterPrefix(remap.lhs) || hasRegisterPrefix(remap.rhs)) continue
+    // A register on the right side is meaningful (`"+dd`, `"_dd`); the engine
+    // handles it. Only a register on the left side has no mapping meaning.
+    if (hasRegisterPrefix(remap.lhs)) continue
     const lhs = normalizeKeys(remap.lhs.trim(), normalizedLeader)
     const rhs = normalizeKeys(remap.rhs.trim(), normalizedLeader)
     if (!lhs || !rhs) continue

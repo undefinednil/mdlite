@@ -2,10 +2,16 @@ import { EditorView } from '@codemirror/view'
 
 export const editorTheme = EditorView.theme(
   {
-    '&': { height: '100%', backgroundColor: '#ffffff', color: '#24292f', fontSize: '15px' },
+    '&': {
+      height: '100%',
+      backgroundColor: '#ffffff',
+      color: '#24292f',
+      fontSize: 'var(--text-size, 15px)',
+    },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
-      fontFamily: "'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace",
+      fontFamily:
+        "var(--text-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
       lineHeight: '1.75',
       padding: '34px 0 140px',
       justifyContent: 'center',

@@ -7,7 +7,7 @@ import { isMacPlatform, matchesCommand } from './shortcuts'
 import type { VimMapping } from './vimConfig'
 import { mappingKeysFor, stepMapping, vimKeyFromEvent } from './vimKeymap'
 
-const KEY_ROUTER_TIMEOUT = 600
+const KEY_ROUTER_TIMEOUT = 1000
 
 export function handleTabKey(view: EditorView, indent: string, outdent: boolean): boolean {
   const vimState = getCM(view)?.state.vim

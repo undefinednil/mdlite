@@ -26,6 +26,29 @@ export function absolutePathFrom(root: string, rel: RelPath): AbsPath {
   return absPath(`${root.replace(/\/+$/, '')}/${rel.replace(/^\/+/, '')}`)
 }
 
+const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
+
+/** A Windows drive path or a UNC path, which the native shell spells with backslashes. */
+function isWindowsPath(path: string): boolean {
+  return WINDOWS_DRIVE.test(path) || path.startsWith('\\\\')
+}
+
+/**
+ * The path as the OS file manager shows it: Windows separators become single
+ * backslashes, a trailing one is dropped, and a drive root keeps its `\`.
+ * Every other path is returned unchanged.
+ */
+export function nativePath(path: string): string {
+  if (!isWindowsPath(path)) return path
+  if (path.startsWith('\\\\')) {
+    const body = path.slice(2).replace(/[\\/]+/g, '\\').replace(/\\+$/, '')
+    return `\\\\${body}`
+  }
+  const drive = path.slice(0, 2)
+  const rest = path.slice(2).replace(/[\\/]+/g, '\\').replace(/\\+$/, '')
+  return rest ? `${drive}${rest}` : `${drive}\\`
+}
+
 export function dirname(path: RelPath): RelPath {
   const idx = path.lastIndexOf('/')
   return idx === -1 ? relPath('') : relPath(path.slice(0, idx))

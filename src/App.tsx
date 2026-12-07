@@ -18,6 +18,9 @@ import { DialogHost } from './components/DialogHost'
 import { FindBar } from './components/FindBar'
 import { PenOverlay } from './components/PenOverlay'
 import { defaultAppSettings } from './lib/settings'
+import { clampTextSize, fontFamilyValue } from './lib/textFont'
+import { setLocale, t } from './lib/i18n'
+import { onClipboardFailure, setClipboardPlatform, writeClipboardHtml, writeClipboardText } from './lib/clipboard'
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
 import { createFileOperations, type FileOperations } from './lib/fileOperations'
 import { createSession, type SessionDialogs, type SessionSnapshot } from './lib/session'
@@ -26,6 +29,7 @@ import logoUrl from './assets/logo.png'
 import { fileType } from './lib/fileType'
 import { formatRelativeTime } from './lib/format'
 import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, remapPath, rootedKey, rootedPath } from './lib/paths'
+import { cssDropPoint, dropFolderFor, type DropFolder } from './lib/treeDrop'
 import { activateTab as promoteTab, overflowTab, placeTab, removeTab, TAB_LIMIT } from './lib/tabs'
 import { searchableRoots } from './lib/searchRoots'
 import { adoptRoots, moveRootData, removeRootData, sweepRoot } from './lib/localStore'
@@ -50,6 +54,24 @@ const PdfView = lazy(() => import('./components/PdfView'))
 
 const MAX_SCRATCH_BYTES = 4_000_000
 const MAX_UPLOAD_BYTES = 60 * 1024 * 1024
+
+// Wry reports AppKit points on macOS and Linux but device pixels on Windows.
+const DROP_POSITIONS_ARE_PHYSICAL =
+  typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+
+function dropRowData(row: HTMLElement): { rootId: string; path: string; dir: boolean } {
+  return {
+    rootId: row.dataset.rootId ?? '',
+    path: row.dataset.path ?? '',
+    dir: row.dataset.type === 'dir',
+  }
+}
+
+// The Rust side reports std::env::consts::OS. Anything else counts as macOS, so
+// an unexpected value never turns on Windows line endings.
+function clipboardPlatform(value: string): 'macos' | 'windows' | 'linux' {
+  return value === 'windows' || value === 'linux' ? value : 'macos'
+}
 
 const sessionDialogs: SessionDialogs = {
   askSave,
@@ -106,6 +128,8 @@ export default function App() {
   const [settingsPath, setSettingsPath] = useState<AbsPath>(() => absPath(''))
   const vim = useMemo(() => editorSettingsFromApp(settings), [settings])
   const [dragging, setDragging] = useState(false)
+  const [bundleDrag, setBundleDrag] = useState(false)
+  const [nativeDropTarget, setNativeDropTarget] = useState<string | null>(null)
   const [mainZoom, setMainZoom] = useState(1)
   const [paneWidth, setPaneWidth] = useState(0)
   const [sidebarWidth, setSidebarWidth] = useState(() => defaultAppSettings.sidebarWidth)
@@ -162,6 +186,7 @@ export default function App() {
   activeTabIdRef.current = activeTabId
   const folderViewRef = useRef(folderView)
   folderViewRef.current = folderView
+  const bundleDragRef = useRef(false)
   const tabSeqRef = useRef(0)
   const recentsSavedRef = useRef('')
   const recentsReadyRef = useRef(false)
@@ -278,6 +303,7 @@ export default function App() {
         const data = await api.settings()
         setSettings(data.settings)
         setSettingsPath(data.path)
+        setClipboardPlatform(clipboardPlatform(data.platform))
       } catch {
         setSettings(defaultAppSettings)
       }
@@ -346,9 +372,9 @@ export default function App() {
 
   useEffect(() => {
     const title = showTrash
-      ? 'Trash — mdlite'
+      ? `${t('Trash')} — mdlite`
       : showSettings
-        ? 'Settings — mdlite'
+        ? `${t('Settings')} — mdlite`
         : activePath
           ? `${baseName(activePath)} — mdlite`
           : 'mdlite'
@@ -649,6 +675,34 @@ export default function App() {
     [closeActiveTab, settleTab],
   )
 
+  useEffect(() => {
+    const onMiddleClick = (event: MouseEvent) => {
+      if (event.button !== 1) return
+      const target = event.target instanceof Element ? event.target : null
+      const tab = target?.closest<HTMLElement>('.main-tab')
+      const id = tab?.dataset.tabId
+      if (!tab || !id) return
+      event.preventDefault()
+      void closeTabById(id)
+    }
+    const onMiddlePointer = (event: Event) => {
+      const pointer = event as unknown as PointerEvent
+      if (pointer.button !== 1 || pointer.pointerType !== 'mouse') return
+      const target = pointer.target instanceof Element ? pointer.target : null
+      const tab = target?.closest<HTMLElement>('.main-tab')
+      const id = tab?.dataset.tabId
+      if (!tab || !id) return
+      pointer.preventDefault()
+      void closeTabById(id)
+    }
+    document.addEventListener('mousedown', onMiddleClick)
+    document.addEventListener('pointerdown', onMiddlePointer)
+    return () => {
+      document.removeEventListener('mousedown', onMiddleClick)
+      document.removeEventListener('pointerdown', onMiddlePointer)
+    }
+  }, [closeTabById])
+
   const openFileTab = useCallback(
     async (target: RootedPath, jumpTarget?: JumpTarget, focusMain = true) => {
       const recentFirst = settingsRef.current.tabLimit
@@ -885,35 +939,30 @@ export default function App() {
     if (!current) return
     const type = fileType(current.path)
     const raw = state.mode === 'edit' || type.kind === 'text' || type.kind === 'svg'
-    try {
-      if (!raw) {
-        const element = scrollRef.current?.querySelector<HTMLElement>('.markdown')
-        if (element && typeof ClipboardItem !== 'undefined') {
-          try {
-            await navigator.clipboard.write([
-              new ClipboardItem({
-                'text/html': new Blob([element.innerHTML], { type: 'text/html' }),
-                'text/plain': new Blob([element.innerText], { type: 'text/plain' }),
-              }),
-            ])
-            setCopiedAt(Date.now())
-            setNotice('Copied styled text')
-            return
-          } catch {
-            await navigator.clipboard.writeText(element.innerText)
-            setCopiedAt(Date.now())
-            setNotice('Copied text')
-            return
-          }
-        }
-      }
-      await navigator.clipboard.writeText(state.draft)
-      setCopiedAt(Date.now())
-      setNotice('Copied raw text')
-    } catch {
-      setError('Could not copy to the clipboard')
+    const element = raw ? null : scrollRef.current?.querySelector<HTMLElement>('.markdown')
+    const result = element
+      ? await writeClipboardHtml(element.innerHTML, element.innerText)
+      : (await writeClipboardText(state.draft))
+        ? 'text'
+        : null
+    if (!result) {
+      return
     }
+    setCopiedAt(Date.now())
+    setNotice(
+      element && result === 'html'
+        ? t('Copied styled text')
+        : raw
+          ? t('Copied raw text')
+          : t('Copied text'),
+    )
   }, [session])
+
+  useEffect(() => {
+    return onClipboardFailure(() => {
+      setError(t('Could not copy to the system clipboard.'))
+    })
+  }, [])
 
   const toggleMode = useCallback(async () => {
     const path = selectedRef.current
@@ -985,7 +1034,7 @@ export default function App() {
 
   const chooseRootFolder = useCallback(async () => {
     const { open } = await import('@tauri-apps/plugin-dialog')
-    const picked = await open({ directory: true, multiple: false, title: 'Choose a folder' })
+    const picked = await open({ directory: true, multiple: false, title: t('Choose a folder') })
     if (typeof picked !== 'string') return
     try {
       await addRootFolder(absPath(picked))
@@ -1091,6 +1140,7 @@ export default function App() {
       .then(async () => {
         const data = await api.saveSettings(next)
         setSettingsPath(data.path)
+        setClipboardPlatform(clipboardPlatform(data.platform))
         if (seq !== settingsSeqRef.current) return
         settingsRef.current = data.settings
         setSettings(data.settings)
@@ -1104,6 +1154,7 @@ export default function App() {
           settingsRef.current = data.settings
           setSettings(data.settings)
           setSettingsPath(data.path)
+          setClipboardPlatform(clipboardPlatform(data.platform))
         } catch {
           return
         }
@@ -1661,12 +1712,12 @@ export default function App() {
   const openScratchFile = useCallback(async (file: File) => {
     if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     if (file.size > MAX_SCRATCH_BYTES) {
-      setError('File is too large to open')
+      setError(t('File is too large to open'))
       return
     }
     const type = fileType(file.name)
     if (!type.droppable) {
-      setError('Unsupported file type')
+      setError(t('Unsupported file type'))
       return
     }
     if (settingsRef.current.tabsEnabled && !(await makeRoom())) return
@@ -1679,13 +1730,13 @@ export default function App() {
     } else {
       const bytes = new Uint8Array(await file.arrayBuffer())
       if (bytes.includes(0)) {
-        setError('Unsupported file type')
+        setError(t('Unsupported file type'))
         return
       }
       try {
         content = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       } catch {
-        setError('Unsupported file type')
+        setError(t('Unsupported file type'))
         return
       }
     }
@@ -1729,8 +1780,8 @@ export default function App() {
     })
     setFocusedRootId(rootId)
     setSelected(rootedPath(rootId, result.path))
-    const extra = counts.overlays + counts.tables > 0 ? ' with its drawing and layout data' : ''
-    setNotice(`Imported ${baseName(result.path)}${extra}`)
+    const extra = counts.overlays + counts.tables > 0 ? t(' with its drawing and layout data') : ''
+    setNotice(t('Imported {name}{extra}', { name: baseName(result.path), extra }))
   }, [])
 
   const chooseBundleImport = useCallback(
@@ -1739,7 +1790,7 @@ export default function App() {
         const { open } = await import('@tauri-apps/plugin-dialog')
         const picked = await open({
           multiple: true,
-          title: 'Import .mdlite bundles',
+          title: t('Import .mdlite bundles'),
           filters: [{ name: 'mdlite bundle', extensions: ['mdlite'] }],
         })
         if (!picked) return
@@ -1760,7 +1811,7 @@ export default function App() {
       try {
         const files = await api.forRoot(rootId).bundleFiles(path)
         if (!files.length) {
-          setError('There are no files to export')
+          setError(t('There are no files to export'))
           return
         }
         const rootName = roots.find((root) => root.id === rootId)?.name ?? ''
@@ -1806,7 +1857,11 @@ export default function App() {
           data,
         )
       setBundleExport(null)
-      setNotice(`Exported ${entries.length} file${entries.length === 1 ? '' : 's'}`)
+      setNotice(
+        entries.length === 1
+          ? t('Exported {count} file', { count: entries.length })
+          : t('Exported {count} files', { count: entries.length }),
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -1820,12 +1875,12 @@ export default function App() {
       if (!response.ok) throw new Error(`cannot read ${fileName(path)}`)
       const length = Number(response.headers.get('content-length') ?? '0')
       if (length > maxBytes) {
-        setError('File is too large to open')
+        setError(t('File is too large to open'))
         return null
       }
       const bytes = await response.arrayBuffer()
       if (bytes.byteLength > maxBytes) {
-        setError('File is too large to open')
+        setError(t('File is too large to open'))
         return null
       }
       return new File([bytes], fileName(path))
@@ -1835,32 +1890,44 @@ export default function App() {
     }
   }, [])
 
+  const dropFolderAt = useCallback(
+    (position: { x: number; y: number } | undefined): DropFolder | null => {
+      if (!position) return null
+      const point = cssDropPoint(
+        position,
+        window.devicePixelRatio || 1,
+        DROP_POSITIONS_ARE_PHYSICAL,
+      )
+      const element = document.elementFromPoint(point.x, point.y)
+      if (!element) return null
+      const row = element.closest<HTMLElement>('.tree-row[data-root-id]')
+      if (row) return dropFolderFor(dropRowData(row))
+      if (!element.closest('.tree-scroll')) return null
+      let above: HTMLElement | null = null
+      for (const candidate of document.querySelectorAll<HTMLElement>(
+        '.tree-row[data-root-id]',
+      )) {
+        if (candidate.getBoundingClientRect().bottom <= point.y) above = candidate
+        else break
+      }
+      return above ? dropFolderFor(dropRowData(above)) : null
+    },
+    [],
+  )
+
   const handleDroppedPaths = useCallback(
-    async (paths: string[], position?: { x: number; y: number }) => {
+    async (paths: string[], target: DropFolder | null) => {
       const bundles = paths.filter((path) => /\.mdlite$/i.test(path))
       if (bundles.length) {
-        const rootId = focusedRootIdRef.current
+        const rootId = target?.rootId ?? focusedRootIdRef.current
         if (!rootId) {
-          setError('Open a folder before importing a bundle')
+          setError(t('Open a folder before importing a bundle'))
           return
         }
-        const ratio = window.devicePixelRatio || 1
-        const element =
-          position === undefined
-            ? null
-            : document.elementFromPoint(position.x / ratio, position.y / ratio)
-        const row = element?.closest<HTMLElement>('.tree-row[data-root-id]')
-        const targetRootId = row?.dataset.rootId ?? rootId
-        const rowPath = relPath(row?.dataset.path ?? '')
-        const dir =
-          row && row.dataset.rootId !== undefined
-            ? row.dataset.type === 'dir'
-              ? rowPath
-              : dirname(rowPath)
-            : currentDirsRef.current[targetRootId] ?? relPath('')
+        const dir = target ? target.dir : currentDirsRef.current[rootId] ?? relPath('')
         for (const path of bundles) {
           try {
-            await importBundleInto(targetRootId, dir, absPath(path))
+            await importBundleInto(rootId, dir, absPath(path))
           } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
             return
@@ -1889,20 +1956,39 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | null = null
     let disposed = false
+    const clearDrag = () => {
+      bundleDragRef.current = false
+      setBundleDrag(false)
+      setDragging(false)
+      setNativeDropTarget(null)
+    }
     void getCurrentWebview()
       .onDragDropEvent((event) => {
         const payload = event.payload
-        if (payload.type === 'enter' || payload.type === 'over') {
+        if (payload.type === 'enter') {
+          const bundles = payload.paths.some((path) => /\.mdlite$/i.test(path))
+          bundleDragRef.current = bundles
+          setBundleDrag(bundles)
           setDragging(true)
+          const folder = bundles ? dropFolderAt(payload.position) : null
+          setNativeDropTarget(folder ? rootedKey(rootedPath(folder.rootId, folder.dir)) : null)
+          return
+        }
+        if (payload.type === 'over') {
+          setDragging(true)
+          if (!bundleDragRef.current) return
+          const folder = dropFolderAt(payload.position)
+          setNativeDropTarget(folder ? rootedKey(rootedPath(folder.rootId, folder.dir)) : null)
           return
         }
         if (payload.type === 'leave') {
-          setDragging(false)
+          clearDrag()
           return
         }
         if (payload.type === 'drop') {
-          setDragging(false)
-          void handleDroppedPaths(payload.paths, payload.position)
+          const target = dropFolderAt(payload.position)
+          clearDrag()
+          void handleDroppedPaths(payload.paths, target)
         }
       })
       .then((fn) => {
@@ -1913,7 +1999,7 @@ export default function App() {
       disposed = true
       unlisten?.()
     }
-  }, [handleDroppedPaths])
+  }, [dropFolderAt, handleDroppedPaths])
 
   useEffect(() => {
     const prevent = (event: DragEvent) => event.preventDefault()
@@ -2185,7 +2271,7 @@ export default function App() {
 
   const conflictBanner = conflict ? (
     <div className="conflict">
-      <span>This file changed on disk while you were editing.</span>
+      <span>{t('This file changed on disk while you were editing.')}</span>
       <div className="conflict-actions">
         <button
           type="button"
@@ -2196,7 +2282,7 @@ export default function App() {
             })
           }}
         >
-          Reload
+          {t('Reload')}
         </button>
         <button
           type="button"
@@ -2211,7 +2297,7 @@ export default function App() {
             })()
           }}
         >
-          Overwrite
+          {t('Overwrite')}
         </button>
       </div>
     </div>
@@ -2244,51 +2330,51 @@ export default function App() {
         />
       )
     }
-    if (status === 'loading') return <div className="centered muted">Loading…</div>
-    if (status === 'error') {
-      const missing = /not found/i.test(loadError ?? '')
-      return (
-        <div className="not-found">
-          <span className="not-found-badge material-symbols-rounded">{missing ? 'file_off' : 'error'}</span>
-          <h1>{missing ? 'File not found' : 'Could not open this file'}</h1>
-          <p className="muted">
-            {missing ? 'This file is no longer in the folder.' : (loadError ?? 'The file could not be opened.')}
-          </p>
-          {activePath && <p className="not-found-path">{activePath}</p>}
-          <div className="not-found-actions">
-            <button type="button" className="btn primary" onClick={() => void retryActive()}>
-              Try again
-            </button>
-            <button type="button" className="btn" onClick={() => void closeFile()}>
-              Close
-            </button>
-          </div>
-        </div>
-      )
-    }
+        if (status === 'loading') return <div className="centered muted">{t('Loading…')}</div>
+        if (status === 'error') {
+          const missing = /not found/i.test(loadError ?? '')
+          return (
+            <div className="not-found">
+              <span className="not-found-badge material-symbols-rounded">{missing ? 'file_off' : 'error'}</span>
+              <h1>{missing ? t('File not found') : t('Could not open this file')}</h1>
+              <p className="muted">
+                {missing ? t('This file is no longer in the folder.') : (loadError ?? t('The file could not be opened.'))}
+              </p>
+              {activePath && <p className="not-found-path">{activePath}</p>}
+              <div className="not-found-actions">
+                <button type="button" className="btn primary" onClick={() => void retryActive()}>
+                  {t('Try again')}
+                </button>
+                <button type="button" className="btn" onClick={() => void closeFile()}>
+                  {t('Close')}
+                </button>
+              </div>
+            </div>
+          )
+        }
 
-    if (!infoReady) return <div className="centered muted">Loading…</div>
+        if (!infoReady) return <div className="centered muted">{t('Loading…')}</div>
 
-    if (roots.length === 0) {
-      return (
-        <div className="welcome">
-          <img className="welcome-icon" src={logoUrl} alt="" />
-          <h1>Open a folder</h1>
-          <p className="muted">mdlite works on a folder of Markdown notes. Choose one to get started.</p>
-          <div className="welcome-actions">
-            <button type="button" className="btn primary" onClick={() => void chooseRootFolder()}>
-              Choose folder…
-            </button>
-            <button type="button" className="btn" onClick={() => void openSettings()}>
-              Settings
-            </button>
-          </div>
-        </div>
-      )
-    }
+        if (roots.length === 0) {
+          return (
+            <div className="welcome">
+              <img className="welcome-icon" src={logoUrl} alt="" />
+              <h1>{t('Open a folder')}</h1>
+              <p className="muted">{t('mdlite works on a folder of Markdown notes. Choose one to get started.')}</p>
+              <div className="welcome-actions">
+                <button type="button" className="btn primary" onClick={() => void chooseRootFolder()}>
+                  {t('Choose folder…')}
+                </button>
+                <button type="button" className="btn" onClick={() => void openSettings()}>
+                  {t('Settings')}
+                </button>
+              </div>
+            </div>
+          )
+        }
 
     if (!doc || folderView) {
-      if (!focusedRoot) return <div className="centered muted">No active folders</div>
+      if (!focusedRoot) return <div className="centered muted">{t('No active folders')}</div>
       return (
         <FolderView
           nodes={trees[focusedRoot.id] ?? []}
@@ -2314,7 +2400,7 @@ export default function App() {
     if (activeType?.media || doc.binary) {
       if (kind === 'pdf') {
         return (
-          <Suspense fallback={<div className="centered muted">Loading PDF…</div>}>
+          <Suspense fallback={<div className="centered muted">{t('Loading PDF…')}</div>}>
             <PdfView
               ref={pdfViewRef}
               url={docApi!.rawUrl(doc.path)}
@@ -2336,7 +2422,7 @@ export default function App() {
 
     if (kind === 'excalidraw') {
       return (
-        <Suspense fallback={<div className="centered muted">Loading Excalidraw…</div>}>
+        <Suspense fallback={<div className="centered muted">{t('Loading Excalidraw…')}</div>}>
           <ExcalidrawView
             key={`${doc.rootId}:${doc.path}:${changeTick}`}
             path={doc.path}
@@ -2416,6 +2502,10 @@ export default function App() {
   const mainBodyStyle: CSSProperties =
     paneWidth > 0 ? { paddingLeft: layout.padding, paddingRight: layout.padding } : {}
 
+  const textFont = fontFamilyValue(settings.fontFamily ?? '')
+  const textSize = clampTextSize(settings.fontSize ?? 0)
+  setLocale(settings.language)
+
   return (
     <div
       className={`app ${dragging ? 'dragging' : ''}${sidebarResizing ? ' resizing' : ''}`}
@@ -2424,6 +2514,8 @@ export default function App() {
           '--main-width': `${settings.mainWidth ?? 100}%`,
           '--sidebar-width': `${sidebarWidth}px`,
           '--diagram-max-height': `${settings.diagramMaxHeight ?? 80}vh`,
+          ...(textFont ? { '--text-font': textFont } : {}),
+          ...(textSize ? { '--text-size': `${textSize}px` } : {}),
         } as CSSProperties
       }
     >
@@ -2434,26 +2526,26 @@ export default function App() {
             mdlite
           </span>
           <div className="sidebar-actions">
-            <button type="button" className="icon-btn" title="Find file (⌃E)" onClick={() => setPalette('files')}>
+            <button type="button" className="icon-btn" title={t('Find file (⌃E)')} onClick={() => setPalette('files')}>
               <span className="material-symbols-rounded">search</span>
             </button>
             <button
               type="button"
               className="icon-btn"
-              title="Recent files"
-              aria-label="Recent files"
+              title={t('Recent files')}
+              aria-label={t('Recent files')}
               disabled={visibleRecents.length === 0}
               onClick={openRecentFiles}
             >
               <span className="material-symbols-rounded">history</span>
             </button>
-            <button type="button" className="icon-btn" title="Search content (⌃G)" onClick={() => setPalette('content')}>
+            <button type="button" className="icon-btn" title={t('Search content (⌃G)')} onClick={() => setPalette('content')}>
               <span className="material-symbols-rounded">manage_search</span>
             </button>
             <button
               type="button"
               className={`icon-btn ${showTrash ? 'active' : ''}`}
-              title="Trash"
+              title={t('Trash')}
               disabled={!focusedRoot}
               onClick={() => void openTrash()}
             >
@@ -2463,7 +2555,7 @@ export default function App() {
               ref={settingsButtonRef}
               type="button"
               className="icon-btn"
-              title="Settings"
+              title={t('Settings')}
               onClick={() => void openSettings()}
             >
               <span className="material-symbols-rounded">settings</span>
@@ -2502,6 +2594,7 @@ export default function App() {
             onFocusRoot={setFocusedRootId}
             onExportBundle={(rootId, path) => void startBundleExport(rootId, path)}
             onImportBundle={(rootId, dir) => void chooseBundleImport(rootId, dir)}
+            nativeDropTarget={nativeDropTarget}
           />
         )}
       </aside>
@@ -2510,7 +2603,7 @@ export default function App() {
         className={`sidebar-resize ${sidebarResizing ? 'active' : ''}`}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize sidebar"
+        aria-label={t('Resize sidebar')}
         aria-valuemin={0}
         aria-valuemax={SIDEBAR_MAX}
         aria-valuenow={sidebarWidth}
@@ -2525,12 +2618,16 @@ export default function App() {
           {showTrash ? (
             <>
               <span className="material-symbols-rounded head-icon">delete</span>
-              <span className="crumb">Trash</span>
+              <span className="crumb">{t('Trash')}</span>
             </>
           ) : (
             <>
               {settings.tabsEnabled && tabs.length > 0 ? (
-                <div className="main-tabs" role="tablist" aria-label="Open files">
+                <div
+                  className="main-tabs"
+                  role="tablist"
+                  aria-label={t('Open files')}
+                >
                   {tabs.map((tab) => {
                     const isActive = tab.id === activeTabId
                     const tabDirty = isActive ? dirty : tab.snapshot.dirty
@@ -2541,6 +2638,7 @@ export default function App() {
                         className={`main-tab ${isActive ? 'active' : ''}`}
                         role="tab"
                         aria-selected={isActive}
+                        data-tab-id={tab.id}
                       >
                         <button
                           type="button"
@@ -2549,15 +2647,15 @@ export default function App() {
                           onClick={() => activateTabById(tab.id)}
                         >
                           {tabDirty && (
-                            <span className="main-tab-dirty" aria-label="Unsaved changes" />
+                            <span className="main-tab-dirty" aria-label={t('Unsaved changes')} />
                           )}
                           <span className="main-tab-name">{tabName}</span>
                         </button>
                         <button
                           type="button"
                           className="main-tab-close"
-                          title="Close tab"
-                          aria-label={`Close ${tabName}`}
+                          title={t('Close tab')}
+                          aria-label={t('Close {name}', { name: tabName })}
                           onClick={(event) => {
                             event.stopPropagation()
                             void closeTabById(tab.id)
@@ -2575,8 +2673,8 @@ export default function App() {
                   <span className="crumb" title={activePath}>
                     {activePath}
                   </span>
-                  {scratch && <span className="scratch-badge">temporary</span>}
-                  {dirty && <span className="dirty-dot" title="Unsaved changes" />}
+                  {scratch && <span className="scratch-badge">{t('temporary')}</span>}
+                  {dirty && <span className="dirty-dot" title={t('Unsaved changes')} />}
                 </>
               ) : (
                 <span className="crumb muted">mdlite</span>
@@ -2585,7 +2683,7 @@ export default function App() {
                 <>
                   {!tabsShown && <span className="spacer" />}
                   <div className={`main-head-actions ${tabsShown ? 'fixed' : ''}`}>
-                    {scratch && tabsShown && <span className="scratch-badge">temporary</span>}
+                    {scratch && tabsShown && <span className="scratch-badge">{t('temporary')}</span>}
                     {settings.vimEnabled && showEditor && (
                       <span
                         className="vim-badge"
@@ -2593,7 +2691,12 @@ export default function App() {
                           'Vim keybindings',
                           `leader ${settings.vimLeader === 'Space' ? 'Space' : settings.vimLeader}`,
                           `${settings.vimRemaps.length} remaps · tab ${settings.tabSize} · indent ${settings.indentWidth} · ${settings.insertSpaces ? 'spaces' : 'tabs'}`,
-                          `yank ${settings.vimYankTarget} · delete ${settings.vimDeleteTarget} · paste ${settings.vimPasteSource}`,
+                          [
+                            settings.vimDeleteToBlackhole ? t('black hole on') : t('black hole off'),
+                            settings.vimUseSystemClipboard
+                              ? t('clipboard on')
+                              : t('clipboard off'),
+                          ].join(' · '),
                         ].join('\n')}
                       >
                         vim
@@ -2604,7 +2707,7 @@ export default function App() {
                         <button
                           type="button"
                           className="icon-btn"
-                          title="Insert image or video"
+                          title={t('Insert image or video')}
                           onClick={() => fileInputRef.current?.click()}
                         >
                           <span className="material-symbols-rounded">add_photo_alternate</span>
@@ -2628,19 +2731,22 @@ export default function App() {
                         />
                       </>
                     )}
-                    {savedFlash && <span className="saved-flash">Saved</span>}
+                    {savedFlash && <span className="saved-flash">{t('Saved')}</span>}
                     {doc && doc.mtime > 0 && (
                       <span className="meta">{formatRelativeTime(doc.mtime)}</span>
                     )}
                     {doc &&
                       !doc.binary &&
+                      !showSettings &&
+                      !showTrash &&
+                      !folderView &&
                       (kind === 'markdown' ||
                         kind === 'text' ||
                         (kind === 'html' && showEditor)) && (
                         <button
                           type="button"
                           className={`icon-btn copy-btn ${copiedAt > 0 ? 'copied' : ''}`}
-                          title={showEditor ? 'Copy raw text' : 'Copy styled text'}
+                          title={showEditor ? t('Copy raw text') : t('Copy styled text')}
                           onClick={() => void copyContent()}
                         >
                           <span className="material-symbols-rounded">
@@ -2651,8 +2757,8 @@ export default function App() {
                     <button
                       type="button"
                       className="icon-btn"
-                      title={settings.tabsEnabled ? 'Close tab (Ctrl+W)' : 'Close file (Ctrl+W)'}
-                      aria-label="Close file"
+                      title={settings.tabsEnabled ? t('Close tab (Ctrl+W)') : t('Close file (Ctrl+W)')}
+                      aria-label={t('Close file')}
                       onClick={() => void closeFile()}
                     >
                       <span className="material-symbols-rounded">close</span>
@@ -2667,7 +2773,7 @@ export default function App() {
         {!showSettings && !showTrash && !folderView && conflictBanner}
 
         <div
-          className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${fullMainWidth ? ' full' : ''}`}
+          className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${fullMainWidth ? ' full' : ''}${findOpen ? ' find-open' : ''}`}
           ref={scrollRef}
           style={mainBodyStyle}
           tabIndex={-1}
@@ -2741,8 +2847,8 @@ export default function App() {
               <button
                 type="button"
                 className={`floating-pen ${penOpen ? 'active' : ''}`}
-                title={penOpen ? 'Close pen' : 'Presentation pen'}
-                aria-label={penOpen ? 'Close pen' : 'Presentation pen'}
+                title={penOpen ? t('Close pen') : t('Presentation pen')}
+                aria-label={penOpen ? t('Close pen') : t('Presentation pen')}
                 aria-pressed={penOpen}
                 onClick={() => setPenOpen((open) => !open)}
               >
@@ -2754,21 +2860,21 @@ export default function App() {
                 type="button"
                 className="floating-toggle"
                 onClick={() => void toggleMode()}
-                title={`${mode === 'view' ? 'Edit' : 'View'} (⌃⇧E)`}
+                title={`${mode === 'view' ? t('Edit') : t('View')} (⌃⇧E)`}
               >
                 <span className="material-symbols-rounded">{mode === 'view' ? 'edit' : 'visibility'}</span>
-                {mode === 'view' ? 'Edit' : 'View'}
+                {mode === 'view' ? t('Edit') : t('View')}
               </button>
             )}
           </div>
         )}
       </main>
 
-      {dragging && (
+      {dragging && (!bundleDrag || nativeDropTarget === null) && (
         <div className="drop-overlay">
           <div className="drop-card">
             <span className="material-symbols-rounded">upload_file</span>
-            <span>Drop a file to open it, or a .mdlite bundle to import it</span>
+            <span>{t('Drop a file to open it, or a .mdlite bundle to import it')}</span>
           </div>
         </div>
       )}
@@ -2816,7 +2922,7 @@ export default function App() {
         >
           <div className="cycle-card">
             <div className="cycle-hint">
-              Recent files — click a file, ⌃N/⌃P to move, Enter to open, Esc to cancel
+              {t('Recent files — click a file, ⌃N/⌃P to move, Enter to open, Esc to cancel')}
             </div>
             {cycle.items.map((item, index) => (
               <button

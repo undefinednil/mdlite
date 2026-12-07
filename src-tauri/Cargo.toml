@@ -24,6 +24,7 @@ base64 = "0.22"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4"] }
 tauri-plugin-clipboard-manager = "2"
+fontdb = "0.23"
 
 [profile.release]
 codegen-units = 1

@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RelPath } from '../../shared/types'
 import { markDialogOpen, setDialogListener, type DialogRequest, type FolderChoice } from '../lib/dialogs'
@@ -237,12 +238,12 @@ export function DialogHost() {
             <input
               ref={inputRef}
               className="text-input"
-              aria-label="Filter folders"
+              aria-label={t('Filter folders')}
               aria-controls="dialog-folder-list"
               aria-activedescendant={
                 filtered.length ? `dialog-folder-${folderIndex}` : undefined
               }
-              placeholder="Filter folders"
+              placeholder={t('Filter folders')}
               value={value}
               onChange={(event) => {
                 setValue(event.target.value)
@@ -253,12 +254,12 @@ export function DialogHost() {
             <div
               className="folder-picker"
               role="listbox"
-              aria-label="Move target"
+              aria-label={t('Move target')}
               ref={listRef}
               id="dialog-folder-list"
             >
               {filtered.length === 0 ? (
-                <div className="folder-picker-empty">No folders match</div>
+                <div className="folder-picker-empty">{t('No folders match')}</div>
               ) : (
                 filtered.map((folder, index) => {
                   const view = rowView({
@@ -302,15 +303,15 @@ export function DialogHost() {
         )}
         <div className="dialog-actions">
           <button type="button" className="btn" onClick={cancel}>
-            Cancel
+            {t('Cancel')}
           </button>
           {request.kind === 'save' ? (
             <>
               <button type="button" className="btn danger" onClick={discard}>
-                Don't save
+                {t('Don’t save')}
               </button>
               <button ref={primaryRef} type="button" className="btn primary" onClick={accept}>
-                Save
+                {t('Save')}
               </button>
             </>
           ) : (
@@ -328,7 +329,7 @@ export function DialogHost() {
                 }
               }}
             >
-              {request.kind === 'confirm' ? 'OK' : request.kind === 'prompt' ? 'Save' : 'Move here'}
+              {request.kind === 'confirm' ? t('OK') : request.kind === 'prompt' ? t('Save') : t('Move here')}
             </button>
           )}
         </div>

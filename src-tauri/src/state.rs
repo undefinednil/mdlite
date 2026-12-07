@@ -121,6 +121,44 @@ pub fn config_path() -> PathBuf {
         })
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfTestGate {
+    pub allowed: bool,
+    pub reason: String,
+}
+
+/// The self-test renames, moves and trashes files in the active root, so it only
+/// runs when the process was launched for it: the runtime switch, a throwaway
+/// config path and a throwaway root that is the active root.
+pub fn self_test_gate(
+    armed: bool,
+    config: Option<&Path>,
+    root: Option<&Path>,
+    active: &[PathBuf],
+) -> SelfTestGate {
+    let deny = |reason: &str| SelfTestGate {
+        allowed: false,
+        reason: reason.to_string(),
+    };
+    if !armed {
+        return deny("MDLITE_SELFTEST is not 1");
+    }
+    if config.is_none() {
+        return deny("MDLITE_CONFIG is not set");
+    }
+    let Some(root) = root else {
+        return deny("MDLITE_ROOT is not set");
+    };
+    if !active.iter().any(|path| path.as_path() == root) {
+        return deny("MDLITE_ROOT is not the active root");
+    }
+    SelfTestGate {
+        allowed: true,
+        reason: "the active root is the MDLITE_ROOT folder".to_string(),
+    }
+}
+
 /// Replace a JSON file in one step: temporary file, sync, rename, owner-only on Unix.
 pub(crate) fn write_atomic(path: &Path, raw: &str) -> ApiResult<()> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -195,7 +233,7 @@ fn strip_unc(path: PathBuf) -> PathBuf {
     path
 }
 
-fn real_dir(target: &str) -> ApiResult<PathBuf> {
+pub(crate) fn real_dir(target: &str) -> ApiResult<PathBuf> {
     let expanded = expand_home(target);
     let canonical = expanded
         .canonicalize()
@@ -476,6 +514,15 @@ impl AppState {
             .collect()
     }
 
+    /// Canonical paths of the active roots, so a folder compares equal to the
+    /// same folder reached through a symlink or a macOS `/private` alias.
+    pub fn active_root_paths(&self) -> Vec<PathBuf> {
+        self.active_roots()
+            .into_iter()
+            .map(|(_, path)| fs::canonicalize(&path).unwrap_or(path))
+            .collect()
+    }
+
     pub fn settings(&self) -> ApiResult<AppSettings> {
         let config = self
             .config
@@ -511,10 +558,14 @@ mod tests {
         assert_eq!(config.active, Some(vec!["a".to_string()]));
         assert_eq!(config.roots.len(), 1);
         assert!(config.roots[0].search);
-        assert!(config.settings.vim_enabled);
+        assert!(!config.settings.vim_enabled);
         assert!(config.settings.word_wrap);
         assert_eq!(config.settings.vim_leader, "Space");
-        assert_eq!(config.settings.line_numbers, "relative");
+        assert_eq!(config.settings.line_numbers, "absolute");
+        assert!(config.settings.show_line_numbers);
+        assert_eq!(config.settings.language, "en");
+        assert!(config.settings.vim_delete_to_blackhole);
+        assert!(config.settings.vim_use_system_clipboard);
         assert!(config.settings.shortcuts.is_empty());
         assert_eq!(config.settings.diagram_max_height, 80);
         assert!(config.settings.hide_ds_store);
@@ -535,7 +586,12 @@ mod tests {
         assert!(!config.settings.vim_enabled);
         assert_eq!(config.settings.vim_leader, "Space");
         assert!(config.settings.word_wrap);
-        assert_eq!(config.settings.line_numbers, "relative");
+        assert_eq!(config.settings.line_numbers, "absolute");
+        assert!(config.settings.show_line_numbers);
+        assert_eq!(config.settings.language, "en");
+        assert_eq!(config.settings.font_size, 0);
+        assert!(config.settings.vim_delete_to_blackhole);
+        assert!(config.settings.vim_use_system_clipboard);
         assert_eq!(config.settings.sidebar_width, 296);
         assert_eq!(config.settings.diagram_max_height, 80);
         assert!(config.settings.show_mode_toggle);
@@ -551,6 +607,21 @@ mod tests {
     }
 
     #[test]
+    fn ignores_removed_clipboard_target_keys() {
+        let raw = r#"{
+            "settings": {
+                "vimYankTarget": "unnamed",
+                "vimDeleteTarget": "blackhole",
+                "vimPasteSource": "unnamed",
+                "vimPolicyVersion": 1
+            }
+        }"#;
+        let config: Config = serde_json::from_str(raw).unwrap();
+        assert!(config.settings.vim_delete_to_blackhole);
+        assert!(config.settings.vim_use_system_clipboard);
+    }
+
+    #[test]
     fn settings_roundtrip_uses_camel_case() {
         let mut config = Config::default();
         config.settings.vim_leader = ",".into();
@@ -561,6 +632,8 @@ mod tests {
         let raw = serde_json::to_string(&config).unwrap();
         assert!(raw.contains("\"vimEnabled\""));
         assert!(raw.contains("\"vimLeader\""));
+        assert!(raw.contains("\"vimDeleteToBlackhole\""));
+        assert!(raw.contains("\"vimUseSystemClipboard\""));
         assert!(raw.contains("\"lineNumbers\""));
         assert!(raw.contains("\"wordWrap\""));
         assert!(raw.contains("\"pdfThumbnails\""));
@@ -583,7 +656,10 @@ mod tests {
         assert!(normalized.roots.is_empty());
         assert_eq!(normalized.active, Some(Vec::new()));
         assert!(!normalized.settings.word_wrap);
-        assert_eq!(normalized.settings.line_numbers, "off");
+        assert_eq!(normalized.settings.line_numbers, "absolute");
+        assert!(!normalized.settings.show_line_numbers);
+        assert!(normalized.settings.vim_delete_to_blackhole);
+        assert!(normalized.settings.vim_use_system_clipboard);
     }
 
     #[test]
@@ -637,7 +713,7 @@ mod tests {
         };
         let normalized = config.normalized();
         assert_eq!(normalized.settings.vim_leader, "Space");
-        assert_eq!(normalized.settings.line_numbers, "relative");
+        assert_eq!(normalized.settings.line_numbers, "absolute");
         assert_eq!(normalized.settings.tab_size, 1);
         assert_eq!(normalized.settings.indent_width, 8);
     }
@@ -660,5 +736,31 @@ mod tests {
         assert!(raw.contains("\"search\":false"));
         let loaded: Config = serde_json::from_str(&raw).unwrap();
         assert!(!loaded.roots[0].search);
+    }
+
+    #[test]
+    fn self_test_gate_needs_an_armed_throwaway_run() {
+        let config = Path::new("/tmp/mdlite-selftest.json");
+        let root = Path::new("/tmp/mdlite-selftest-vault");
+        let active = vec![root.to_path_buf()];
+
+        assert!(self_test_gate(true, Some(config), Some(root), &active).allowed);
+
+        let denied = [
+            self_test_gate(false, Some(config), Some(root), &active),
+            self_test_gate(true, None, Some(root), &active),
+            self_test_gate(true, Some(config), None, &active),
+            self_test_gate(true, Some(config), Some(root), &[]),
+            self_test_gate(
+                true,
+                Some(config),
+                Some(root),
+                &[Path::new("/Users/someone/notes").to_path_buf()],
+            ),
+        ];
+        for gate in denied {
+            assert!(!gate.allowed);
+            assert!(!gate.reason.is_empty());
+        }
     }
 }

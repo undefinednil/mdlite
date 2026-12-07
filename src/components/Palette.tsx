@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { rankFuzzy } from '../../shared/fuzzy'
 import type { GrepFile, RelPath, RootEntry, RootedPath } from '../../shared/types'
@@ -241,7 +242,7 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
     }
   }
 
-  const title = mode === 'files' ? 'Find file' : 'Search content'
+  const title = mode === 'files' ? t('Find file') : t('Search content')
 
   return (
     <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -270,13 +271,13 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
           ref={inputRef}
           className="palette-input"
           value={query}
-          placeholder={mode === 'files' ? 'Fuzzy match a path…' : 'Search file contents…'}
+          placeholder={mode === 'files' ? t('Fuzzy match a path…') : t('Search file contents…')}
           onChange={(event) => setQuery(event.target.value)}
           spellCheck={false}
         />
 
         <div className="palette-results" ref={listRef} role="listbox" aria-label={title}>
-          {mode === 'files' && entries.length === 0 && <div className="palette-empty">No files</div>}
+          {mode === 'files' && entries.length === 0 && <div className="palette-empty">{t('No files')}</div>}
 
           {mode === 'files' &&
             entries.map((entry, index) => {
@@ -311,10 +312,10 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
 
           {mode === 'content' && (
             <>
-              {grepLoading && <div className="palette-empty">Searching…</div>}
+              {grepLoading && <div className="palette-empty">{t('Searching…')}</div>}
               {!grepLoading && grepError && <div className="palette-empty error">{grepError}</div>}
               {!grepLoading && !grepError && query.trim() && entries.length === 0 && (
-                <div className="palette-empty">No matches</div>
+                <div className="palette-empty">{t('No matches')}</div>
               )}
               {entries.map((entry, index) => {
                 if (entry.kind !== 'match') return null
@@ -339,15 +340,15 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
                   </div>
                 )
               })}
-              {truncated && <div className="palette-note">Showing the first results only</div>}
+              {truncated && <div className="palette-note">{t('Showing the first results only')}</div>}
             </>
           )}
         </div>
 
         <div className="palette-foot">
-          <span>⌃N/⌃P navigate</span>
-          <span>↵ open</span>
-          <span>esc close</span>
+          <span>{t('⌃N/⌃P navigate')}</span>
+          <span>{t('↵ open')}</span>
+          <span>{t('esc close')}</span>
         </div>
       </div>
     </div>

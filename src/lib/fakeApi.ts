@@ -602,6 +602,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     importedBundles,
 
     info,
+    selfTestGate: async () => ({
+      allowed: false,
+      reason: 'the fake api never runs the self-test',
+    }),
     addRoot: async (path: AbsPath, name?: string) => {
       const resolved = absPath(path.replace(/\/+$/, '') || path)
       const existing = roots.find((root) => root.path === resolved)
@@ -649,6 +653,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       exported.set(path, content)
     },
 
+    importSettingsFile: async () => clone(settings),
+
+    listFonts: async () => ['Georgia', 'Inter', 'Menlo'],
+
     openUrl: async (url: string) => {
       openedUrls.push(url)
     },
@@ -658,6 +666,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     settings: async () => ({
       settings: clone(settings),
       path: absPath(options.settingsPath ?? '/fake/mdlite.json'),
+      platform: 'macos',
     }),
 
     saveSettings: async (next: AppSettings) => {
@@ -665,6 +674,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       return {
         settings: clone(settings),
         path: absPath(options.settingsPath ?? '/fake/mdlite.json'),
+        platform: 'macos',
       }
     },
 

@@ -5,6 +5,17 @@ import { collectFiles, walkTree } from './tree'
 import type { RelPath, TreeNode } from '../../shared/types'
 
 export async function runSelfTest(): Promise<void> {
+  // The suite renames, moves and trashes files in the active root, so it only
+  // runs when Rust sees an armed launch pointed at a throwaway root.
+  const gate = await api.selfTestGate().catch(() => ({
+    allowed: false,
+    reason: 'the self-test gate could not be read',
+  }))
+  if (!gate.allowed) {
+    console.warn(`mdlite self-test skipped: ${gate.reason}`)
+    return
+  }
+
   const report: Record<string, unknown> = {}
 
   const check = async (name: string, run: () => Promise<unknown>) => {

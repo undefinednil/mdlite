@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { RelPath, TrashEntry } from '../../shared/types'
 import { api } from '../api'
@@ -40,7 +41,7 @@ export function TrashView({ rootId, onChanged, onError }: Props) {
       destination = entry.original
     } else {
       const typed = await askPrompt(
-        'Restore to (relative path)',
+        t('Restore to (relative path)'),
         baseName(entry.original) || entry.name,
       )
       if (!typed) return
@@ -61,7 +62,7 @@ export function TrashView({ rootId, onChanged, onError }: Props) {
 
   const purge = async (entry: TrashEntry) => {
     if (busy) return
-    if (!(await askConfirm(`Delete "${entry.original}" permanently? This cannot be undone.`))) return
+    if (!(await askConfirm(t('Delete {name} permanently? This cannot be undone.', { name: entry.original })))) return
     setBusy(entry.path)
     try {
       await rootApi.purgeTrash(entry.path)
@@ -77,23 +78,23 @@ export function TrashView({ rootId, onChanged, onError }: Props) {
     <div className="trash-view">
       <div className="trash-head">
         <div>
-          <h1>Trash</h1>
+          <h1>{t('Trash')}</h1>
           <p className="muted">
-            Deleted files and folders stay here until you restore or permanently delete them.
+            {t('Deleted files and folders stay here until you restore or permanently delete them.')}
           </p>
         </div>
         <button type="button" className="btn" onClick={() => void load()} disabled={loading}>
           <span className="material-symbols-rounded">refresh</span>
-          Refresh
+          {t('Refresh')}
         </button>
       </div>
 
       {loading ? (
-        <div className="centered muted">Loading trash…</div>
+        <div className="centered muted">{t('Loading trash…')}</div>
       ) : entries.length === 0 ? (
         <div className="trash-empty muted">
           <span className="material-symbols-rounded">delete</span>
-          <span>Trash is empty.</span>
+          <span>{t('Trash is empty.')}</span>
         </div>
       ) : (
         <div className="trash-list">
@@ -134,7 +135,7 @@ export function TrashView({ rootId, onChanged, onError }: Props) {
                     disabled={busy === entry.path}
                     onClick={() => void restore(entry)}
                   >
-                    Restore
+                    {t('Restore')}
                   </button>
                   <button
                     type="button"
@@ -142,7 +143,7 @@ export function TrashView({ rootId, onChanged, onError }: Props) {
                     disabled={busy === entry.path}
                     onClick={() => void purge(entry)}
                   >
-                    Delete permanently
+                    {t('Delete permanently')}
                   </button>
                 </div>
               </div>
