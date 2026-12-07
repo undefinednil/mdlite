@@ -122,7 +122,7 @@ export function SettingsView({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<AppSettings>(settings)
-  const [widthInput, setWidthInput] = useState(String(settings.mainWidth ?? 100))
+  const [widthInput, setWidthInput] = useState(String(settings.mainWidth ?? 80))
   const [sidebarWidthInput, setSidebarWidthInput] = useState(String(settings.sidebarWidth ?? 296))
   const [diagramHeightInput, setDiagramHeightInput] = useState(String(settings.diagramMaxHeight ?? 80))
   const [tabInput, setTabInput] = useState(String(settings.tabSize ?? 2))
@@ -164,7 +164,7 @@ export function SettingsView({
   }, [settings])
 
   useEffect(() => {
-    setWidthInput(String(draft.mainWidth ?? 100))
+    setWidthInput(String(draft.mainWidth ?? 80))
   }, [draft.mainWidth])
 
   useEffect(() => {
@@ -763,7 +763,7 @@ export function SettingsView({
                         const parsed = widthInput.trim() === '' ? Number.NaN : Number(widthInput)
                         const value = Number.isFinite(parsed)
                           ? Math.min(100, Math.max(50, Math.round(parsed)))
-                          : (draftRef.current.mainWidth ?? 100)
+                          : (draftRef.current.mainWidth ?? 80)
                         setWidthInput(String(value))
                         update((current) => ({ ...current, mainWidth: value }))
                       }}

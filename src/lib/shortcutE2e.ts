@@ -2027,6 +2027,10 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       chinese = pick('中文')
     }
     if (!chinese) throw new Error('the Chinese option is missing')
+    const chineseHeight = chinese.getBoundingClientRect().height
+    if (chineseHeight > 32) {
+      throw new Error(`the Chinese option wrapped onto two lines: ${chineseHeight}px`)
+    }
     chinese.click()
     let switched = false
     for (let index = 0; index < 100 && !switched; index += 1) {
@@ -2046,6 +2050,33 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(settings, 'w', { ctrlKey: true })
     await waitGone('.settings')
     return 'the interface switched to Chinese and back'
+  })
+
+  await record('settings.vimGap', async () => {
+    const gear = document.querySelector<HTMLButtonElement>('.sidebar-actions button[title="Settings"]')
+    if (!gear) throw new Error('settings button is missing')
+    gear.click()
+    const settings = await waitFor<HTMLElement>('.settings')
+    const vim = [...settings.querySelectorAll<HTMLButtonElement>('.settings-nav-item')].find(
+      (entry) => entry.textContent?.includes('Vim'),
+    )
+    if (!vim) throw new Error('the Vim settings tab is missing')
+    vim.click()
+    let leader: HTMLElement | undefined
+    for (let index = 0; index < 40 && !leader; index += 1) {
+      await wait(50)
+      leader = [...settings.querySelectorAll<HTMLElement>('.settings-section-title')].find(
+        (entry) => entry.textContent === 'Leader key',
+      )
+    }
+    if (!leader) throw new Error('the Leader key title is missing')
+    const toggle = settings.querySelector<HTMLElement>('.setting-row')
+    if (!toggle) throw new Error('the Vim switch row is missing')
+    const gap = leader.getBoundingClientRect().top - toggle.getBoundingClientRect().bottom
+    if (gap < 20) throw new Error(`the Leader key title has no gap above it: ${gap}px`)
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    return `the Leader key title sits ${Math.round(gap)}px below the Vim switch`
   })
 
   await record('settings.lineNumbers', async () => {

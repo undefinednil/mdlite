@@ -2494,7 +2494,7 @@ export default function App() {
   const zoom = fullMainWidth ? 1 : mainZoom
   const layout = mainZoomLayout(
     paneWidth,
-    fullMainWidth ? 100 : (settings.mainWidth ?? 100),
+    fullMainWidth ? 100 : (settings.mainWidth ?? 80),
     zoom,
     pageCap,
   )
@@ -2511,7 +2511,7 @@ export default function App() {
       className={`app ${dragging ? 'dragging' : ''}${sidebarResizing ? ' resizing' : ''}`}
       style={
         {
-          '--main-width': `${settings.mainWidth ?? 100}%`,
+          '--main-width': `${settings.mainWidth ?? 80}%`,
           '--sidebar-width': `${sidebarWidth}px`,
           '--diagram-max-height': `${settings.diagramMaxHeight ?? 80}vh`,
           ...(textFont ? { '--text-font': textFont } : {}),

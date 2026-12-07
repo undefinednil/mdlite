@@ -83,7 +83,7 @@ impl Default for AppSettings {
             ignore_case: true,
             smart_case: true,
             word_wrap: true,
-            main_width: 100,
+            main_width: 80,
             sidebar_width: 296,
             diagram_max_height: 80,
             show_mode_toggle: true,
@@ -343,7 +343,7 @@ mod tests {
         assert!(settings.ignore_case);
         assert!(settings.smart_case);
         assert!(settings.word_wrap);
-        assert_eq!(settings.main_width, 100);
+        assert_eq!(settings.main_width, 80);
         assert_eq!(settings.sidebar_width, 296);
         assert_eq!(settings.diagram_max_height, 80);
         assert!(settings.show_mode_toggle);

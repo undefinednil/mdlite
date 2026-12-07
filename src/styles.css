@@ -14,7 +14,7 @@
   --danger: #dc2626;
   --mark: #f59e0b;
   --sidebar-width: 296px;
-  --main-width: 100%;
+  --main-width: 80%;
   --mono: 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
 }
 
@@ -2338,6 +2338,7 @@ button {
 
 .segmented {
   display: inline-flex;
+  flex: none;
   gap: 2px;
   margin-bottom: 10px;
   padding: 2px;
@@ -2347,6 +2348,8 @@ button {
 }
 
 .segmented button {
+  flex: none;
+  white-space: nowrap;
   border: none;
   border-radius: 6px;
   padding: 5px 12px;
@@ -2411,7 +2414,7 @@ button {
 
 .settings-vim-fields {
   border: 0;
-  margin: 0;
+  margin: 30px 0 0;
   padding: 0;
   min-width: 0;
 }

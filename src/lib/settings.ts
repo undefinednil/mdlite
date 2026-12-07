@@ -16,7 +16,7 @@ export const defaultAppSettings: AppSettings = {
   ignoreCase: true,
   smartCase: true,
   wordWrap: true,
-  mainWidth: 100,
+  mainWidth: 80,
   sidebarWidth: 296,
   diagramMaxHeight: 80,
   showModeToggle: true,
