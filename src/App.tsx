@@ -10,6 +10,8 @@ import { FolderView } from './components/FolderView'
 import { HtmlView, type HtmlViewHandle } from './components/HtmlView'
 import type { PdfViewHandle } from './components/PdfView'
 import { MarkdownView } from './components/MarkdownView'
+import { PdfExportDialog } from './components/PdfExportDialog'
+import { printPageCss, type PrintOrientation, type PrintPageSize } from './lib/print'
 import { MediaView } from './components/MediaView'
 import { Palette, type PaletteMode } from './components/Palette'
 import { SettingsView } from './components/SettingsView'
@@ -28,7 +30,7 @@ import { useSessionSnapshot } from './lib/useSession'
 import logoUrl from './assets/logo.png'
 import { fileType } from './lib/fileType'
 import { formatRelativeTime } from './lib/format'
-import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, remapPath, rootedKey, rootedPath } from './lib/paths'
+import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, relativeInside, remapPath, rootedKey, rootedPath } from './lib/paths'
 import { cssDropPoint, dropFolderFor, type DropFolder } from './lib/treeDrop'
 import { activateTab as promoteTab, overflowTab, placeTab, removeTab, TAB_LIMIT } from './lib/tabs'
 import { searchableRoots } from './lib/searchRoots'
@@ -42,15 +44,55 @@ import { createSmoothScroller, halfPageDelta, scrollRatio, scrollTopAtRatio } fr
 import { cycleKeyAction, cycleNavAction } from './lib/cycle'
 import { droppedFileAction } from './lib/drop'
 import { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } from './lib/findInView'
-import { mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMainZoom, zoomAnchor, type ZoomAnchor } from './lib/mainZoom'
+import { mainZoomCap, mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMainZoom, zoomAnchor, type ZoomAnchor } from './lib/mainZoom'
 import { pageMaxWidth } from './lib/pageWidth'
 import { penAvailable } from './lib/pen'
-import { SIDEBAR_DEFAULT, SIDEBAR_MAX, clampSidebarWidth, resolveSidebarWidth } from './lib/sidebar'
+import {
+  SIDEBAR_DEFAULT,
+  SIDEBAR_MAX,
+  clampSidebarWidth,
+  resolveSidebarWidth,
+  toggleSidebar,
+  visibleSidebarWidth,
+} from './lib/sidebar'
 import { collectFiles, collectFolders, collectPaths, findNode, walkTree } from './lib/tree'
 import { applyVimSettings } from './lib/vim'
 
 const ExcalidrawView = lazy(() => import('./components/ExcalidrawView'))
 const PdfView = lazy(() => import('./components/PdfView'))
+
+const PRINT_PAGE_STYLE_ID = 'mdlite-print-page'
+
+function installPrintPage(size: PrintPageSize, orientation: PrintOrientation): void {
+  let style = document.getElementById(PRINT_PAGE_STYLE_ID) as HTMLStyleElement | null
+  if (!style) {
+    style = document.createElement('style')
+    style.id = PRINT_PAGE_STYLE_ID
+    document.head.appendChild(style)
+  }
+  style.textContent = printPageCss(size, orientation)
+}
+
+async function waitForPrintView(path: string): Promise<boolean> {
+  const deadline = Date.now() + 6000
+  while (Date.now() < deadline) {
+    const node = document.querySelector<HTMLElement>('.markdown')
+    if (node?.dataset.path === path && node.dataset.rendered === '1') return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return false
+}
+
+/** A newly opened note can print before its pictures decode; wait, but not forever. */
+async function waitForPrintImages(): Promise<void> {
+  const images = Array.from(document.querySelectorAll<HTMLImageElement>('.markdown img'))
+  if (!images.length) return
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000))
+  await Promise.race([
+    Promise.all(images.map((image) => image.decode().catch(() => undefined))),
+    timeout,
+  ])
+}
 
 const MAX_SCRATCH_BYTES = 4_000_000
 const MAX_UPLOAD_BYTES = 60 * 1024 * 1024
@@ -162,6 +204,15 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const htmlViewRef = useRef<HtmlViewHandle>(null)
   const pdfViewRef = useRef<PdfViewHandle>(null)
+  const [pdfExport, setPdfExport] = useState<{
+    rootId: string
+    path: RelPath
+    name: string
+  } | null>(null)
+  const [pdfExportSize, setPdfExportSize] = useState<PrintPageSize>('A4')
+  const [pdfExportOrientation, setPdfExportOrientation] =
+    useState<PrintOrientation>('portrait')
+  const [pdfExportBusy, setPdfExportBusy] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const zoomPathRef = useRef<string | null>(null)
@@ -209,6 +260,9 @@ export default function App() {
 
   const activeRootIdsRef = useRef(activeRootIds)
   activeRootIdsRef.current = activeRootIds
+  const rootsRef = useRef(roots)
+  rootsRef.current = roots
+  const externalOpenRunningRef = useRef(false)
 
   const lookupNode = useCallback((path: RelPath, rootId?: string) => {
     const node = findNode(treesRef.current[rootId ?? focusedRootIdRef.current] ?? [], path)
@@ -316,8 +370,8 @@ export default function App() {
   }, [settings])
 
   useEffect(() => {
-    setSidebarWidth(resolveSidebarWidth(settings.sidebarWidth))
-  }, [settings.sidebarWidth])
+    setSidebarWidth(visibleSidebarWidth(settings))
+  }, [settings])
 
   useEffect(() => {
     if (!activeRootIds.includes(focusedRootId)) {
@@ -856,6 +910,53 @@ export default function App() {
     [confirmSave, openFileTab, session, rememberScroll],
   )
 
+  const exportPdf = useCallback(async () => {
+    const target = pdfExport
+    if (!target) return
+    setPdfExportBusy(true)
+    try {
+      const snapshot = session.getSnapshot()
+      const same =
+        snapshot.document?.rootId === target.rootId && snapshot.document?.path === target.path
+      if (!same) {
+        if (!(await confirmSave())) return
+        await selectFile(rootedPath(target.rootId, target.path))
+      } else if (!(await confirmSave())) {
+        return
+      }
+      if (session.getSnapshot().mode === 'edit') session.setMode('view')
+      if (!(await waitForPrintView(target.path))) {
+        throw new Error(t('The note did not finish rendering.'))
+      }
+      await waitForPrintImages()
+      const stem = baseName(target.path).replace(/\.[^./\\]+$/, '') || baseName(target.path)
+      const jobTitle = `${stem}.pdf`
+      const previousDocumentTitle = document.title
+      const previousWindowTitle = showTrash
+        ? `${t('Trash')} — mdlite`
+        : showSettings
+          ? `${t('Settings')} — mdlite`
+          : activePath
+            ? `${baseName(activePath)} — mdlite`
+            : 'mdlite'
+      document.title = jobTitle
+      void getCurrentWindow().setTitle(jobTitle).catch(() => undefined)
+      try {
+        installPrintPage(pdfExportSize, pdfExportOrientation)
+        await api.printWindow()
+      } finally {
+        document.title = previousDocumentTitle
+        void getCurrentWindow().setTitle(previousWindowTitle).catch(() => undefined)
+      }
+      setPdfExport(null)
+      setNotice(t('Choose Save as PDF in the print dialog.'))
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setPdfExportBusy(false)
+    }
+  }, [pdfExport, pdfExportSize, pdfExportOrientation, confirmSave, selectFile, session])
+
   const selectFileFromTree = useCallback(
     (rootId: string, path: RelPath, focusMain = true) => {
       void selectFile(rootedPath(rootId, path), undefined, focusMain)
@@ -1161,6 +1262,11 @@ export default function App() {
       })
   }, [])
 
+  const toggleSidebarVisible = useCallback(() => {
+    const current = settingsRef.current
+    updateSettings({ ...current, ...toggleSidebar(current) })
+  }, [updateSettings])
+
   useEffect(() => {
     if (settings.tabsEnabled || tabsRef.current.length <= 1) return
     let cancelled = false
@@ -1227,8 +1333,16 @@ export default function App() {
 
   const persistSidebarWidth = useCallback(
     (width: number) => {
-      if (width === settingsRef.current.sidebarWidth) return
-      updateSettings({ ...settingsRef.current, sidebarWidth: width })
+      const current = settingsRef.current
+      const next = {
+        ...current,
+        sidebarWidth: width,
+        sidebarVisible: width > 0 ? true : current.sidebarVisible,
+      }
+      if (next.sidebarWidth === current.sidebarWidth && next.sidebarVisible === current.sidebarVisible) {
+        return
+      }
+      updateSettings(next)
     },
     [updateSettings],
   )
@@ -1346,6 +1460,12 @@ export default function App() {
       focusMain()
       return true
     }
+    if (matchesCommand(settings.shortcuts, 'app.toggleSidebar', event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      toggleSidebarVisible()
+      return true
+    }
     if (matchesCommand(settings.shortcuts, 'app.toggleEdit', event)) {
       event.preventDefault()
       event.stopPropagation()
@@ -1401,7 +1521,7 @@ export default function App() {
       return true
     }
     return false
-  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled])
+  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled, toggleSidebarVisible])
 
   const closeFind = useCallback(() => {
     htmlViewRef.current?.clearFind()
@@ -1509,7 +1629,9 @@ export default function App() {
       }
       const snapshot = session.getSnapshot()
       if (!typing && snapshot.document && snapshot.mode === 'view') {
-        const html = fileType(snapshot.document.path).kind === 'html'
+        const kind = fileType(snapshot.document.path).kind
+        const html = kind === 'html'
+        const pdf = kind === 'pdf'
         const element = html ? null : activeScroller()
         const by = (delta: number) => {
           if (html) htmlViewRef.current?.scrollBy(delta)
@@ -1522,6 +1644,12 @@ export default function App() {
         const toBottom = () => {
           if (html) htmlViewRef.current?.scrollToBottom()
           else if (element) smoothScrollRef.current.to(element, element.scrollHeight)
+        }
+        if (pdf && plain && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+          event.preventDefault()
+          topArmedRef.current = 0
+          pdfViewRef.current?.stepPage(event.key === 'ArrowRight' ? 1 : -1)
+          return
         }
         if (html || element) {
           const height = element?.clientHeight ?? scrollRef.current?.clientHeight ?? 0
@@ -1615,8 +1743,27 @@ export default function App() {
 
   useEffect(() => {
     const onZoomKey = (event: KeyboardEvent) => {
+      if (isDialogOpen()) return
       if (event.target instanceof Element && event.target.closest('.excalidraw-host')) return
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      const openDocument = session.getSnapshot().document
+      if (openDocument && fileType(openDocument.path).kind === 'pdf') {
+        if (event.key === '+' || event.key === '=') {
+          event.preventDefault()
+          pdfViewRef.current?.zoomBy(1)
+          return
+        }
+        if (event.key === '-' || event.key === '_') {
+          event.preventDefault()
+          pdfViewRef.current?.zoomBy(-1)
+          return
+        }
+        if (event.key === '0') {
+          event.preventDefault()
+          pdfViewRef.current?.fit()
+        }
+        return
+      }
       if (event.key === '+' || event.key === '=') {
         event.preventDefault()
         setZoom(stepMainZoom(mainZoomRef.current, 1))
@@ -1634,7 +1781,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onZoomKey)
     return () => window.removeEventListener('keydown', onZoomKey)
-  }, [setZoom])
+  }, [setZoom, session])
 
   useEffect(() => {
     const path = doc ? `${doc.rootId}:${doc.path}` : null
@@ -1889,6 +2036,61 @@ export default function App() {
       return null
     }
   }, [])
+
+  const openExternalFiles = useCallback(
+    async (paths: AbsPath[]) => {
+      if (externalOpenRunningRef.current) return
+      externalOpenRunningRef.current = true
+      try {
+        const limit = settingsRef.current.tabsEnabled ? 5 : 1
+        for (const path of paths.slice(0, limit)) {
+          const match = rootsRef.current
+            .map((root) => ({ root, rel: relativeInside(root.path, path) }))
+            .filter(
+              (entry): entry is { root: RootEntry; rel: RelPath } => entry.rel !== null,
+            )
+            .sort((a, b) => b.root.path.length - a.root.path.length)[0]
+          if (match) {
+            if (!activeRootIdsRef.current.includes(match.root.id)) {
+              await setRootActive(match.root.id, true)
+            }
+            await selectFile(rootedPath(match.root.id, match.rel))
+            continue
+          }
+          const file = await fileFromPath(path, MAX_SCRATCH_BYTES)
+          if (file) await openScratchFile(file)
+        }
+      } finally {
+        externalOpenRunningRef.current = false
+      }
+    },
+    [fileFromPath, openScratchFile, selectFile, setRootActive],
+  )
+
+  useEffect(() => {
+    if (!infoReady) return
+    let cancelled = false
+    let off: (() => void) | null = null
+    void api
+      .subscribeOpenFiles((paths) => {
+        if (!cancelled) void openExternalFiles(paths)
+      })
+      .then((unlisten) => {
+        if (cancelled) unlisten()
+        else off = unlisten
+      })
+      .catch(() => undefined)
+    void api
+      .openPaths()
+      .then((paths) => {
+        if (!cancelled && paths.length) void openExternalFiles(paths)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+      off?.()
+    }
+  }, [infoReady, openExternalFiles])
 
   const dropFolderAt = useCallback(
     (position: { x: number; y: number } | undefined): DropFolder | null => {
@@ -2492,11 +2694,13 @@ export default function App() {
   const fullMainWidth = !showSettings && !showTrash && !folderView && usesFullMainWidth(kind, mode)
   fullMainWidthRef.current = fullMainWidth
   const zoom = fullMainWidth ? 1 : mainZoom
+  const reclaimedSidebar =
+    settings.sidebarVisible === false ? Math.max(0, settings.sidebarWidth) : 0
   const layout = mainZoomLayout(
     paneWidth,
     fullMainWidth ? 100 : (settings.mainWidth ?? 80),
     zoom,
-    pageCap,
+    mainZoomCap(pageCap, reclaimedSidebar),
   )
   const zoomStyle: CSSProperties = paneWidth > 0 ? { width: layout.width, zoom } : {}
   const mainBodyStyle: CSSProperties =
@@ -2594,6 +2798,7 @@ export default function App() {
             onFocusRoot={setFocusedRootId}
             onExportBundle={(rootId, path) => void startBundleExport(rootId, path)}
             onImportBundle={(rootId, dir) => void chooseBundleImport(rootId, dir)}
+            onExportPdf={(rootId, path) => setPdfExport({ rootId, path, name: baseName(path) })}
             nativeDropTarget={nativeDropTarget}
           />
         )}
@@ -2946,6 +3151,21 @@ export default function App() {
             ))}
           </div>
         </div>
+      )}
+
+      {pdfExport && (
+        <PdfExportDialog
+          name={pdfExport.name}
+          size={pdfExportSize}
+          orientation={pdfExportOrientation}
+          busy={pdfExportBusy}
+          onChangeSize={setPdfExportSize}
+          onChangeOrientation={setPdfExportOrientation}
+          onCancel={() => {
+            if (!pdfExportBusy) setPdfExport(null)
+          }}
+          onExport={() => void exportPdf()}
+        />
       )}
 
       {notice && <div className="toast info">{notice}</div>}

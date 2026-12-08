@@ -697,6 +697,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       return () => listeners.delete(handler)
     },
 
+    printWindow: async () => {},
+
+    openPaths: async () => [],
+
+    subscribeOpenFiles: async () => () => {},
+
     writeFile(path: RelPath, content: string): void {
       const normalized = normalizePath(path)
       if (!normalized) throw new ApiError('invalid path', 'bad_request')

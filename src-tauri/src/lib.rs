@@ -10,10 +10,11 @@ mod state;
 mod tree;
 mod watch;
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{ApiError, ApiResult};
 use crate::files::{FileDoc, SaveResult};
@@ -56,6 +57,118 @@ fn root_of(state: &State<'_, AppState>, id: &str) -> ApiResult<PathBuf> {
     state
         .root_path(id)
         .ok_or_else(|| ApiError::not_found("unknown root"))
+}
+
+/// The frontend listens for this event to open files handed over by the OS.
+const OPEN_FILES_EVENT: &str = "mdlite:open-files";
+
+/// Files passed by the OS before the frontend could listen. The frontend drains
+/// this queue on startup, so an early `mdlite:open-files` event cannot be lost.
+#[derive(Default)]
+struct PendingOpens(Mutex<Vec<String>>);
+
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
+fn push_unique(target: &mut Vec<String>, path: String) {
+    if !target.contains(&path) {
+        target.push(path);
+    }
+}
+
+/// Keeps existing files from a command line, resolving relative paths against
+/// `cwd` and skipping the program name.
+fn collect_file_args<I: Iterator<Item = String>>(args: I, cwd: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for arg in args.skip(1) {
+        if arg.is_empty() || arg.starts_with('-') {
+            continue;
+        }
+        let candidate = normalize_path(&cwd.join(&arg));
+        if !candidate.is_file() {
+            continue;
+        }
+        push_unique(&mut files, candidate.to_string_lossy().to_string());
+    }
+    files
+}
+
+/// Keeps existing local files from macOS `Opened` URLs.
+fn file_urls_to_paths(urls: &[tauri::Url]) -> Vec<String> {
+    let mut files = Vec::new();
+    for url in urls {
+        if url.scheme() != "file" {
+            continue;
+        }
+        let Ok(path) = url.to_file_path() else {
+            continue;
+        };
+        let path = normalize_path(&path);
+        if !path.is_file() {
+            continue;
+        }
+        push_unique(&mut files, path.to_string_lossy().to_string());
+    }
+    files
+}
+
+/// Queues new paths and tells the frontend. Paths already queued are skipped.
+fn queue_opens(app: &AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    let state = app.state::<PendingOpens>();
+    let mut added = Vec::new();
+    {
+        let Ok(mut queue) = state.0.lock() else {
+            return;
+        };
+        for path in paths {
+            if queue.contains(&path) {
+                continue;
+            }
+            queue.push(path.clone());
+            added.push(path);
+        }
+    }
+    if !added.is_empty() {
+        let _ = app.emit(OPEN_FILES_EVENT, &added);
+    }
+}
+
+#[tauri::command]
+fn open_paths_take(state: State<'_, PendingOpens>) -> Vec<String> {
+    state
+        .0
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn print_window(window: tauri::WebviewWindow) -> ApiResult<()> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window
+            .print()
+            .map_err(|error| ApiError::new("io", error.to_string()))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = window;
+        Err(ApiError::bad_request("printing is not available on this platform"))
+    }
 }
 
 fn sync_watchers(app: &AppHandle) {
@@ -434,14 +547,52 @@ fn settings_set(state: State<'_, AppState>, settings: AppSettings) -> ApiResult<
     })
 }
 
+/// Keeps a background self-test run out of App Nap, so its timers keep full
+/// speed while the window is not frontmost.
+#[cfg(target_os = "macos")]
+fn hold_off_app_nap() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let reason = NSString::from_str("mdlite self-test");
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep
+            | NSActivityOptions::LatencyCritical,
+        &reason,
+    );
+    // The activity ends when the token is dropped; hold it for the whole run.
+    std::mem::forget(activity);
+}
+
+/// Keeps a self-test window visible to WebKit so it keeps rendering, while
+/// leaving only a few pixels on screen. The app is never activated, so the run
+/// does not take keyboard focus.
+#[cfg(target_os = "macos")]
+fn quiet_self_test_window(window: &tauri::WebviewWindow) {
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_visible_on_all_workspaces(true);
+    let _ = window.set_ignore_cursor_events(true);
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let size = monitor.size();
+        let origin = monitor.position();
+        let _ = window.set_position(tauri::PhysicalPosition::new(
+            origin.x + size.width as i32 - 4,
+            origin.y + 40,
+        ));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = AppState::new();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = collect_file_args(argv.into_iter(), Path::new(&cwd));
+            queue_opens(app, paths);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state)
+        .manage(PendingOpens::default())
         .invoke_handler(tauri::generate_handler![
             info,
             selftest_gate,
@@ -472,14 +623,36 @@ pub fn run() {
             list_fonts,
             recent_set,
             settings_get,
-            settings_set
+            settings_set,
+            open_paths_take,
+            print_window
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if std::env::var("MDLITE_SELFTEST").ok().as_deref() == Some("1") {
+                hold_off_app_nap();
+                if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                    quiet_self_test_window(&window);
+                }
+            }
             sync_watchers(&app.handle().clone());
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            queue_opens(app.handle(), collect_file_args(std::env::args(), &cwd));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running mdlite");
+        .build(tauri::generate_context!())
+        .expect("error while building mdlite");
+
+    app.run(|app, event| {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = event {
+            queue_opens(app, file_urls_to_paths(&urls));
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        {
+            let _ = (app, event);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -494,5 +667,49 @@ mod tests {
         assert!(external_url("file:///etc/passwd").is_err());
         assert!(external_url("mailto:note@example.com").is_err());
         assert!(external_url("https://example.com/a b").is_err());
+    }
+
+    #[test]
+    fn collects_existing_files_from_args() {
+        let base = std::env::temp_dir().join(format!("mdlite-opens-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let note = base.join("note.md");
+        std::fs::write(&note, "# note").unwrap();
+        std::fs::create_dir_all(base.join("folder")).unwrap();
+
+        let args = vec![
+            "/Applications/mdlite".to_string(),
+            "--flag".to_string(),
+            "note.md".to_string(),
+            "./note.md".to_string(),
+            note.to_string_lossy().to_string(),
+            "folder".to_string(),
+            "missing.md".to_string(),
+        ];
+        let paths = collect_file_args(args.into_iter(), &base);
+
+        assert_eq!(paths, vec![note.to_string_lossy().to_string()]);
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn keeps_only_existing_local_file_urls() {
+        let base = std::env::temp_dir().join(format!("mdlite-urls-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let note = base.join("note.md");
+        std::fs::write(&note, "# note").unwrap();
+
+        let urls = vec![
+            tauri::Url::from_file_path(&note).unwrap(),
+            tauri::Url::from_file_path(&base).unwrap(),
+            tauri::Url::from_file_path(base.join("missing.md")).unwrap(),
+            tauri::Url::parse("https://example.com/note.md").unwrap(),
+        ];
+        let paths = file_urls_to_paths(&urls);
+
+        assert_eq!(paths, vec![note.to_string_lossy().to_string()]);
+
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

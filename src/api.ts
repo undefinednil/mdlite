@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke as invokeTauri } from '@tauri-apps/api/core'
-import { listen as listenTauri } from '@tauri-apps/api/event'
+import { listen as listenTauri, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
   AbsPath,
   AppSettings,
@@ -153,7 +153,13 @@ export interface Api {
   saveSettings(settings: AppSettings): Promise<SettingsResponse>
   saveRecents(items: RootedPath[]): Promise<RootedPath[]>
   subscribeChanges(handler: (change: { rootId: string; paths: RelPath[] }) => void): () => void
+  printWindow(): Promise<void>
+  openPaths(): Promise<AbsPath[]>
+  subscribeOpenFiles(listener: (paths: AbsPath[]) => void): Promise<UnlistenFn>
 }
+
+// The native side emits this when the OS hands it files to open.
+const OPEN_FILES_EVENT = 'mdlite:open-files'
 
 function brandTreeNodes(nodes: TreeNode[]): TreeNode[] {
   return nodes.map((node) => {
@@ -357,6 +363,17 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
         cancelled = true
         unlisten?.()
       }
+    },
+
+    printWindow: () => call<void>('print_window'),
+
+    openPaths: () => call<string[]>('open_paths_take').then((paths) => paths.map(absPath)),
+
+    subscribeOpenFiles(listener: (paths: AbsPath[]) => void): Promise<UnlistenFn> {
+      return client.listen<string[]>(OPEN_FILES_EVENT, (event) => {
+        const paths = event.payload
+        if (paths?.length) listener(paths.map(absPath))
+      })
     },
   }
 }

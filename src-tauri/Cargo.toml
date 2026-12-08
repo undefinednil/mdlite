@@ -24,7 +24,12 @@ base64 = "0.22"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4"] }
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-single-instance = "2"
 fontdb = "0.23"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Keeps a background self-test run out of App Nap so its timers stay at full speed.
+objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"] }
 
 [profile.release]
 codegen-units = 1

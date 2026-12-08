@@ -38,7 +38,7 @@ mdlite has one visual language: a light, calm, document-first desktop app. The R
 | `--mark` | `#f59e0b` | Dirty marker |
 | `--mono` | system monospace stack | Paths, code, key bindings |
 | `--sidebar-width` | `296px` default | App sidebar; `App.tsx` overrides it from the Sidebar width setting (0 hides the sidebar) |
-| `--main-width` | `80%` default | Content width; `App.tsx` turns it into the `.main-zoom` column width. Set in Settings → Editor, 50–100%. Ignored by Excalidraw and by HTML view mode, which get `full` on `.main-body` and use the whole main area. |
+| `--main-width` | `80%` default | Content width; `App.tsx` turns it into the `.main-zoom` column width. Set in Settings → Editor, 50–100%. The view's own max-width still caps it; a hidden sidebar adds its reclaimed width to that cap. Ignored by Excalidraw and by HTML view mode, which get `full` on `.main-body` and use the whole main area. |
 
 Status colors use the same families already in the file: green `#15803d` / `#ecfdf5`, amber `#92400e` / `#fef3c7`, red `#b91c1c` / `#fef2f2`.
 

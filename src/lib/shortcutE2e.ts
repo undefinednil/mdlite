@@ -764,6 +764,147 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return `PDF filled the width with ${rows.length} thumbnails, jumped to page 2 and zoomed`
   })
 
+  await record('pdf.viewMenu', async () => {
+    await openFile('sample.pdf')
+    await waitFor('.pdf-page', 8000)
+    const view = document.querySelector<HTMLElement>('.pdf-view')
+    if (!view) throw new Error('the PDF view is missing')
+    const openMenu = async () => {
+      view.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 240,
+          clientY: 200,
+        }),
+      )
+      return waitFor<HTMLElement>('.context-menu')
+    }
+    const choose = async (label: string) => {
+      const menu = await openMenu()
+      const item = [...menu.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+        button.textContent?.includes(label),
+      )
+      if (!item) throw new Error(`the PDF menu item "${label}" is missing`)
+      item.click()
+      await wait(300)
+    }
+    const pageOf = (number: number) =>
+      document.querySelector<HTMLElement>(`.pdf-page[data-pdf-page="${number}"]`)
+    const top = (node: HTMLElement) => Math.round(node.getBoundingClientRect().top)
+    const left = (node: HTMLElement) => Math.round(node.getBoundingClientRect().left)
+    const body = document.querySelector<HTMLElement>('.main-body')
+
+    await choose('Two pages')
+    const one = pageOf(1)
+    const two = pageOf(2)
+    if (!one || !two) throw new Error('two pages are not rendered')
+    if (Math.abs(top(one) - top(two)) > 2 || left(two) <= left(one)) {
+      throw new Error('the pages are not side by side')
+    }
+    if (body && body.scrollWidth > body.clientWidth + 1) {
+      throw new Error(
+        `two-page view overflows horizontally: ${body.scrollWidth} in ${body.clientWidth}`,
+      )
+    }
+
+    await choose('Cover page alone')
+    const coverOne = pageOf(1)
+    const coverTwo = pageOf(2)
+    if (!coverOne || !coverTwo || !(top(coverTwo) > top(coverOne) + 50)) {
+      throw new Error('the cover page is not alone on its row')
+    }
+
+    await choose('Cover page alone')
+    await choose('Reverse pairs')
+    const reverseOne = pageOf(1)
+    const reverseTwo = pageOf(2)
+    if (!reverseOne || !reverseTwo || !(left(reverseTwo) < left(reverseOne))) {
+      throw new Error('the pair is not reversed')
+    }
+
+    await choose('Reverse pairs')
+    await choose('Two pages')
+    const stackedOne = pageOf(1)
+    const stackedTwo = pageOf(2)
+    if (!stackedOne || !stackedTwo || Math.abs(top(stackedOne) - top(stackedTwo)) <= 2) {
+      throw new Error('the pages stayed side by side')
+    }
+
+    await choose('Show thumbnails')
+    if (document.querySelector('.pdf-thumbs')) throw new Error('the thumbnail rail did not hide')
+    await choose('Show thumbnails')
+    if (!document.querySelector('.pdf-thumbs')) throw new Error('the thumbnail rail did not show')
+
+    // The shortcuts must work without clicking into the PDF first.
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    press(document.body, 'ArrowRight')
+    await wait(400)
+    const nextPage = document.querySelector('.pdf-thumb.active')?.getAttribute('aria-label') ?? ''
+    if (nextPage !== 'Page 2') throw new Error(`ArrowRight left ${nextPage} active`)
+    press(document.body, 'ArrowLeft')
+    await wait(400)
+    const previousPage = document.querySelector('.pdf-thumb.active')?.getAttribute('aria-label') ?? ''
+    if (previousPage !== 'Page 1') throw new Error(`ArrowLeft left ${previousPage} active`)
+
+    press(document.body, '=', { ctrlKey: true })
+    await wait(300)
+    await choose('Fit page')
+    const fitted = pageOf(1)?.getBoundingClientRect()
+    if (
+      !body ||
+      !fitted ||
+      fitted.height > body.clientHeight + 1 ||
+      fitted.width > body.clientWidth + 1
+    ) {
+      throw new Error('Fit page did not fit the page inside the viewport')
+    }
+
+    // A tall page makes the height the tight edge: Fit page must touch both.
+    await openFile('tall.pdf')
+    let tallView: HTMLElement | null = null
+    for (let index = 0; index < 80; index += 1) {
+      const candidate = document.querySelector<HTMLElement>('.pdf-view')
+      if (candidate?.getAttribute('aria-label') === 'tall.pdf') {
+        tallView = candidate
+        break
+      }
+      await wait(50)
+    }
+    if (!tallView) throw new Error('the tall PDF did not open')
+    await waitFor('.pdf-page', 8000)
+    tallView.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 200 }),
+    )
+    const tallMenu = await waitFor<HTMLElement>('.context-menu')
+    const fitItem = [...tallMenu.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes('Fit page'),
+    )
+    if (!fitItem) throw new Error('the tall PDF menu has no Fit page item')
+    fitItem.click()
+    for (let index = 0; index < 120; index += 1) {
+      const box = pageOf(1)?.getBoundingClientRect()
+      if (box && box.height > 0 && box.height > box.width) break
+      await wait(50)
+    }
+    let gapTop = Number.POSITIVE_INFINITY
+    let gapBottom = Number.POSITIVE_INFINITY
+    for (let index = 0; index < 40; index += 1) {
+      const box = pageOf(1)?.getBoundingClientRect()
+      const area = document.querySelector<HTMLElement>('.main-body')?.getBoundingClientRect()
+      if (box && area && box.height > 0) {
+        gapTop = Math.round(box.top - area.top)
+        gapBottom = Math.round(area.bottom - box.bottom)
+        if (Math.abs(gapTop) <= 1 && Math.abs(gapBottom) <= 1) break
+      }
+      await wait(50)
+    }
+    if (Math.abs(gapTop) > 1 || Math.abs(gapBottom) > 1) {
+      throw new Error(`Fit page left ${gapTop}px above and ${gapBottom}px below the page`)
+    }
+    return 'the PDF menu controls the layout, the rail, arrows and a full-height fit'
+  })
+
   await record('pdf.find', async () => {
     await openFile('sample.pdf')
     await waitFor('.pdf-page', 8000)
@@ -1831,6 +1972,41 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(settings, 'w', { ctrlKey: true })
     await waitGone('.settings')
     return 'Settings closed with Ctrl+W'
+  })
+
+  await record('app.sidebarToggle', async () => {
+    const width = () => {
+      const app = document.querySelector<HTMLElement>('.app')
+      return app ? getComputedStyle(app).getPropertyValue('--sidebar-width').trim() : ''
+    }
+    const pane = () => document.querySelector<HTMLElement>('.main-body')?.clientWidth ?? 0
+    const content = () =>
+      document.querySelector<HTMLElement>('.main-zoom')?.getBoundingClientRect().width ?? 0
+    if (width() === '0px' || width() === '') {
+      throw new Error('the sidebar is not visible at the start')
+    }
+    const visible = width()
+    const beforePane = pane()
+    const beforeContent = content()
+    press(document.body, 'b', { ctrlKey: true })
+    await wait(300)
+    if (width() !== '0px') throw new Error(`Ctrl+B did not hide the sidebar: ${width()}`)
+    const hiddenPane = pane()
+    const hiddenContent = content()
+    if (!(hiddenPane > beforePane)) {
+      throw new Error('the main area did not take the sidebar width')
+    }
+    if (!(hiddenContent > beforeContent + 40)) {
+      throw new Error(
+        `the content did not grow with the main area: ${beforeContent} -> ${hiddenContent}`,
+      )
+    }
+    press(document.body, 'b', { ctrlKey: true })
+    await wait(300)
+    if (width() === '0px' || width() === '') {
+      throw new Error('Ctrl+B did not restore the sidebar')
+    }
+    return `Ctrl+B hid and restored the ${visible} sidebar; pane ${beforePane}->${hiddenPane}, content ${beforeContent}->${hiddenContent}`
   })
 
   await record('settings.sidebarWidth', async () => {

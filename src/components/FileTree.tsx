@@ -19,6 +19,7 @@ import { revealLabel } from '../lib/platform'
 import { t } from '../lib/i18n'
 import { writeClipboardText } from '../lib/clipboard'
 import { rowActivation, rowKeyMove, rowLeading, rowMoveIndex, rowView } from '../lib/row'
+import { isMarkdownPath } from '../lib/print'
 import { createSelection } from '../lib/selection'
 import { matchesBinding, matchesCommand } from '../lib/shortcuts'
 import { dropFolderFor } from '../lib/treeDrop'
@@ -94,6 +95,7 @@ interface Props {
   onFocusRoot: (rootId: string) => void
   onExportBundle: (rootId: string, path: RelPath) => void
   onImportBundle: (rootId: string, dir: RelPath) => void
+  onExportPdf: (rootId: string, path: RelPath) => void
   nativeDropTarget?: string | null
 }
 
@@ -142,6 +144,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
   onFocusRoot,
   onExportBundle,
   onImportBundle,
+  onExportPdf,
   nativeDropTarget,
 }: Props, ref) {
   const [filter, setFilter] = useState('')
@@ -1031,6 +1034,16 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
               if (row) void rename(row)
             },
           },
+          ...(menuTarget.type === 'file' && isMarkdownPath(menuTarget.path)
+            ? [
+                {
+                  key: 'exportPdf',
+                  label: t('Export as PDF…'),
+                  icon: 'picture_as_pdf',
+                  action: () => onExportPdf(menuTarget.rootId, menuTarget.path),
+                },
+              ]
+            : []),
           {
             key: 'exportBundle',
             label: t('Export as .mdlite…'),

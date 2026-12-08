@@ -54,6 +54,23 @@ export function dirname(path: RelPath): RelPath {
   return idx === -1 ? relPath('') : relPath(path.slice(0, idx))
 }
 
+/**
+ * The root-relative path for an OS file inside the root, or null. Windows
+ * paths compare case-insensitively and either separator is accepted.
+ */
+export function relativeInside(root: string, file: string): RelPath | null {
+  if (!root || !file) return null
+  const base = root.replace(/\\/g, '/').replace(/\/+$/, '')
+  const full = file.replace(/\\/g, '/')
+  if (!base) return full.startsWith('/') ? relPath(full.slice(1)) : null
+  const windows = /^[A-Za-z]:\//.test(base) || base.startsWith('//')
+  const a = windows ? base.toLowerCase() : base
+  const b = windows ? full.toLowerCase() : full
+  if (b === a) return relPath('')
+  if (!b.startsWith(`${a}/`)) return null
+  return relPath(full.slice(base.length + 1))
+}
+
 export function rootedPath(rootId: string, path: RelPath): RootedPath {
   return { rootId, path }
 }

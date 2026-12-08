@@ -1,4 +1,5 @@
 import { t } from '../lib/i18n'
+import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import {
   forwardRef,
   useCallback,
@@ -19,13 +20,24 @@ import {
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {
   clampMainZoom,
-  scrollForZoom,
+  MAIN_ZOOM_MAX,
+  MAIN_ZOOM_MIN,
+  scrollForZoomAt,
   stepMainZoom,
   wheelMainZoom,
-  zoomAnchor,
+  zoomAnchorAt,
   type ZoomAnchor,
 } from '../lib/mainZoom'
-import { fitPdfScale, pdfDisplaySize, PDF_PAGE_GAP, PDF_PAGE_MARGIN } from '../lib/pdf'
+import {
+  fitPageScale,
+  fitPdfScale,
+  pdfDisplaySize,
+  pdfFitWidth,
+  pdfRows,
+  pdfRowStep,
+  PDF_PAGE_GAP,
+  PDF_PAGE_MARGIN,
+} from '../lib/pdf'
 import {
   PDF_THUMB_WIDTH,
   pdfThumbFrameHeight,
@@ -56,11 +68,27 @@ interface Props {
 export interface PdfViewHandle {
   stepFind: (direction: 1 | -1) => void
   clearFind: () => void
+  stepPage: (direction: 1 | -1) => void
+  zoomBy: (direction: 1 | -1) => void
+  fit: () => void
 }
 
 interface PagePoints {
   width: number
   height: number
+}
+
+/** Where a point inside the pane must stay while the scale changes. */
+interface ZoomSpot {
+  anchor: ZoomAnchor
+  offsetX: number
+  offsetY: number
+}
+
+/** A wheel gesture drawn at the old scale and committed when it stops. */
+interface ZoomPreview {
+  baseScale: number
+  zoom: number
 }
 
 interface PageProps {
@@ -252,14 +280,26 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
   const [zoom, setZoom] = useState(1)
   const [width, setWidth] = useState(0)
   const [activePage, setActivePage] = useState(1)
+  const [railOpen, setRailOpen] = useState(thumbnails)
+  const [twoPage, setTwoPage] = useState(false)
+  const [coverPage, setCoverPage] = useState(false)
+  const [reversePairs, setReversePairs] = useState(false)
+  const [fitPage, setFitPage] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [thumbRange, setThumbRange] = useState({ start: 0, end: 0 })
   const [thumbHeight, setThumbHeight] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
+  const stackRef = useRef<HTMLDivElement>(null)
   const thumbsRef = useRef<HTMLElement>(null)
   const zoomRef = useRef(zoom)
-  const changeZoomRef = useRef<(next: number) => void>(() => {})
-  const anchorRef = useRef<ZoomAnchor | null>(null)
+  const fitRef = useRef(0)
+  const scaleRef = useRef(0)
+  const fitPageRef = useRef(fitPage)
+  const anchorRef = useRef<ZoomSpot | null>(null)
+  const previewRef = useRef<ZoomPreview | null>(null)
+  const previewAnchorRef = useRef<ZoomSpot | null>(null)
+  const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const restoredRef = useRef(false)
   const findOpenRef = useRef(findOpen)
   const findQueryRef = useRef(findQuery)
@@ -378,40 +418,104 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
   const scroller = (): HTMLElement | null =>
     containerRef.current?.closest<HTMLElement>('.main-body') ?? null
 
+  const spotAt = (body: HTMLElement, offsetX: number, offsetY: number): ZoomSpot => ({
+    anchor: zoomAnchorAt(
+      body.scrollLeft,
+      body.scrollTop,
+      offsetX,
+      offsetY,
+      body.scrollWidth,
+      body.scrollHeight,
+    ),
+    offsetX,
+    offsetY,
+  })
+
+  const spotAtCenter = (body: HTMLElement): ZoomSpot =>
+    spotAt(body, body.clientWidth / 2, body.clientHeight / 2)
+
+  const clearPreviewStyles = () => {
+    const stack = stackRef.current
+    if (!stack) return
+    stack.style.transform = ''
+    stack.style.transformOrigin = ''
+    stack.style.willChange = ''
+  }
+
+  const clearPreview = () => {
+    if (wheelTimerRef.current) {
+      clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = null
+    }
+    previewRef.current = null
+    previewAnchorRef.current = null
+    clearPreviewStyles()
+  }
+
   const changeZoom = (next: number) => {
+    clearPreview()
     const clamped = clampMainZoom(next)
-    if (Math.abs(clamped - zoomRef.current) < 0.001) return
+    if (!fitPageRef.current && Math.abs(clamped - zoomRef.current) < 0.001) return
+    fitPageRef.current = false
+    setFitPage(false)
     const body = scroller()
-    anchorRef.current = body
-      ? zoomAnchor(
-          body.scrollLeft,
-          body.scrollTop,
-          body.clientWidth,
-          body.clientHeight,
-          body.scrollWidth,
-          body.scrollHeight,
-        )
-      : null
+    anchorRef.current = body ? spotAtCenter(body) : null
     setZoom(clamped)
   }
-  changeZoomRef.current = changeZoom
+
+  const fitToViewport = () => {
+    clearPreview()
+    if (fitPageRef.current) return
+    const body = scroller()
+    anchorRef.current = body ? spotAtCenter(body) : null
+    fitPageRef.current = true
+    setFitPage(true)
+  }
+
+  /** Finish a wheel gesture: keep the new scale and drop the stretched bitmap. */
+  const commitPreview = () => {
+    wheelTimerRef.current = null
+    const preview = previewRef.current
+    const spot = previewAnchorRef.current
+    previewRef.current = null
+    previewAnchorRef.current = null
+    if (!preview) {
+      clearPreviewStyles()
+      return
+    }
+    const clamped = clampMainZoom(preview.zoom)
+    if (!fitPageRef.current && Math.abs(clamped - zoomRef.current) < 0.001) {
+      clearPreviewStyles()
+      return
+    }
+    anchorRef.current = spot
+    zoomRef.current = clamped
+    fitPageRef.current = false
+    setFitPage(false)
+    setZoom(clamped)
+    // The layout effect below removes the transform in the same frame as the
+    // newly rendered scale, so no frame shows the old scale without it.
+  }
+  const commitPreviewRef = useRef(commitPreview)
+  commitPreviewRef.current = commitPreview
 
   useLayoutEffect(() => {
-    const anchor = anchorRef.current
+    if (!previewRef.current) clearPreviewStyles()
+    const spot = anchorRef.current
     anchorRef.current = null
-    if (!anchor) return
+    if (!spot) return
     const body = scroller()
     if (!body) return
-    const next = scrollForZoom(
-      anchor,
-      body.clientWidth,
-      body.clientHeight,
+    const next = scrollForZoomAt(
+      spot.anchor,
+      spot.offsetX,
+      spot.offsetY,
       body.scrollWidth,
       body.scrollHeight,
     )
     body.scrollLeft = next.left
     body.scrollTop = next.top
-  }, [zoom])
+  }, [zoom, fitPage])
 
   useEffect(() => {
     const element = containerRef.current
@@ -420,10 +524,44 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
       event.stopPropagation()
-      changeZoomRef.current(wheelMainZoom(zoomRef.current, event.deltaY, event.deltaMode))
+      const body = scroller()
+      const stack = stackRef.current
+      if (!body || !stack || !(scaleRef.current > 0)) return
+      const bodyBox = body.getBoundingClientRect()
+      let preview = previewRef.current
+      if (!preview) {
+        const stackBox = stack.getBoundingClientRect()
+        preview = {
+          baseScale: scaleRef.current,
+          zoom: fitRef.current > 0 ? scaleRef.current / fitRef.current : zoomRef.current,
+        }
+        previewRef.current = preview
+        previewAnchorRef.current = spotAt(
+          body,
+          event.clientX - bodyBox.left,
+          event.clientY - bodyBox.top,
+        )
+        stack.style.transformOrigin = `${event.clientX - stackBox.left}px ${event.clientY - stackBox.top}px`
+        stack.style.willChange = 'transform'
+      }
+      preview.zoom = wheelMainZoom(preview.zoom, event.deltaY, event.deltaMode)
+      const factor =
+        fitRef.current > 0
+          ? (fitRef.current * preview.zoom) / preview.baseScale
+          : preview.zoom
+      stack.style.transform = `scale(${factor})`
+      if (wheelTimerRef.current) clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = setTimeout(() => commitPreviewRef.current(), 150)
     }
     element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (wheelTimerRef.current) {
+        clearTimeout(wheelTimerRef.current)
+        wheelTimerRef.current = null
+      }
+      clearPreviewStyles()
+    }
   }, [])
 
   useEffect(() => {
@@ -599,19 +737,6 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
     applyMatchRef.current(match)
   }, [])
 
-  useImperativeHandle(ref, () => ({
-    stepFind: (direction) => {
-      const matches = matchesRef.current
-      if (!matches.length) return
-      activateMatch(activeMatchRef.current + direction)
-    },
-    clearFind: () => {
-      clearFindHit()
-      matchesRef.current = []
-      activeMatchRef.current = 0
-    },
-  }))
-
   useEffect(() => {
     const token = ++searchTokenRef.current
     if (!findOpen) {
@@ -648,26 +773,93 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
     }
   }, [findOpen, findQuery, findCaseSensitive, pdf])
 
-  const fit = pageSize && width > 0 ? fitPdfScale(width, pageSize.width) : 0
-  const scale = fit > 0 ? fit * zoom : 0
-  const placeholder = pageSize && scale > 0 ? pdfDisplaySize(pageSize, scale) : { width: 0, height: 0 }
+  const fitWidth = pdfFitWidth(width, twoPage)
+  const fit = pageSize && fitWidth > 0 ? fitPdfScale(fitWidth, pageSize.width) : 0
+  const pageFit =
+    pageSize && fitPage
+      ? fitPageScale(width, thumbHeight, pageSize.width, pageSize.height, twoPage)
+      : 0
+  const scale = fitPage && pageFit > 0 ? pageFit : fit > 0 ? fit * zoom : 0
+  const rows = pdfRows(pageCount, { twoPage, cover: coverPage, reverse: reversePairs })
+  fitRef.current = fit
+  scaleRef.current = scale
+  fitPageRef.current = fitPage
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-    if (event.key === '+' || event.key === '=') {
-      event.preventDefault()
-      event.stopPropagation()
-      changeZoom(stepMainZoom(zoomRef.current, 1))
-    } else if (event.key === '-' || event.key === '_') {
-      event.preventDefault()
-      event.stopPropagation()
-      changeZoom(stepMainZoom(zoomRef.current, -1))
-    } else if (event.key === '0') {
-      event.preventDefault()
-      event.stopPropagation()
-      changeZoom(1)
-    }
+  const jumpBy = (direction: 1 | -1) => {
+    const row = pdfRowStep(rows, activePage, direction)
+    if (!row?.length) return
+    setActivePage(row[0])
+    scrollToPage(row[0])
   }
+  const jumpByRef = useRef(jumpBy)
+  jumpByRef.current = jumpBy
+
+  useImperativeHandle(ref, () => ({
+    stepFind: (direction) => {
+      const matches = matchesRef.current
+      if (!matches.length) return
+      activateMatch(activeMatchRef.current + direction)
+    },
+    clearFind: () => {
+      clearFindHit()
+      matchesRef.current = []
+      activeMatchRef.current = 0
+    },
+    stepPage: (direction) => jumpByRef.current(direction),
+    zoomBy: (direction) => {
+      const base = fitRef.current > 0 ? scaleRef.current / fitRef.current : zoomRef.current
+      changeZoom(stepMainZoom(base, direction))
+    },
+    fit: () => fitToViewport(),
+  }))
+
+  const openMenu = (event: React.MouseEvent) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (target.closest('.pdf-thumbs, .pdf-thumb, .context-menu, a, .pdf-text-layer span')) {
+      return
+    }
+    event.preventDefault()
+    setMenu({ x: event.clientX, y: event.clientY })
+  }
+
+  const menuItems: ContextMenuItem[] = [
+    {
+      key: 'rail',
+      label: t('Show thumbnails'),
+      icon: railOpen ? 'check' : 'view_sidebar',
+      action: () => setRailOpen((value) => !value),
+    },
+    {
+      key: 'two',
+      label: t('Two pages'),
+      icon: twoPage ? 'check' : 'splitscreen',
+      action: () => setTwoPage((value) => !value),
+    },
+    {
+      key: 'cover',
+      label: t('Cover page alone'),
+      icon: coverPage ? 'check' : 'menu_book',
+      disabled: !twoPage,
+      action: () => setCoverPage((value) => !value),
+    },
+    {
+      key: 'reverse',
+      label: t('Reverse pairs'),
+      icon: reversePairs ? 'check' : 'swap_horiz',
+      disabled: !twoPage,
+      action: () => setReversePairs((value) => !value),
+    },
+    {
+      key: 'fit',
+      label: t('Fit page'),
+      icon: fitPage ? 'check' : 'fit_screen',
+      action: () => fitToViewport(),
+    },
+  ]
+  const placeholder = pageSize && scale > 0 ? pdfDisplaySize(pageSize, scale) : { width: 0, height: 0 }
+  // Fit page fills the pane edge to edge; other modes keep their margins.
+  const fitPadY = fitPage ? 0 : PDF_PAGE_MARGIN
 
   return (
     <div
@@ -675,9 +867,9 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
       className="pdf-view"
       tabIndex={0}
       aria-label={name}
-      onKeyDown={onKeyDown}
+      onContextMenu={openMenu}
     >
-      {!error && pdf && pageSize && scale > 0 && thumbnails ? (
+      {!error && pdf && pageSize && scale > 0 && railOpen ? (
         <aside
           ref={thumbsRef}
           className="pdf-thumbs"
@@ -732,22 +924,44 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
           <div className="pdf-message muted">{t('Loading PDF…')}</div>
         ) : (
           <div
+            ref={stackRef}
             className="pdf-stack"
-            style={{ gap: `${PDF_PAGE_GAP}px`, padding: `${PDF_PAGE_MARGIN}px 0` }}
+            style={{ gap: `${PDF_PAGE_GAP}px`, padding: `${fitPadY}px 0` }}
           >
-            {Array.from({ length: pageCount }, (_, index) => (
-              <PdfPage
-                key={index + 1}
-                pdf={pdf}
-                pageNumber={index + 1}
-                scale={scale}
-                placeholder={placeholder}
-                onTextRendered={handleTextRendered}
-              />
+            {rows.map((row, index) => (
+              <div
+                key={index}
+                className="pdf-row"
+                data-pdf-row={index}
+                style={{ gap: `${PDF_PAGE_GAP}px` }}
+              >
+                {row.map((pageNumber) => (
+                  <PdfPage
+                    key={pageNumber}
+                    pdf={pdf}
+                    pageNumber={pageNumber}
+                    scale={scale}
+                    placeholder={placeholder}
+                    onTextRendered={handleTextRendered}
+                  />
+                ))}
+              </div>
             ))}
           </div>
         )}
       </div>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menuItems}
+          onSelect={(item) => {
+            setMenu(null)
+            item.action()
+          }}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
     </div>
   )
 })

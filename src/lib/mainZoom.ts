@@ -30,6 +30,24 @@ export interface ZoomAnchor {
   y: number
 }
 
+/**
+ * The content point at a viewport offset, as a ratio of the scrollable content.
+ * The viewer centre is one offset; the wheel uses the cursor instead.
+ */
+export function zoomAnchorAt(
+  scrollLeft: number,
+  scrollTop: number,
+  offsetX: number,
+  offsetY: number,
+  scrollWidth: number,
+  scrollHeight: number,
+): ZoomAnchor {
+  return {
+    x: scrollWidth > 0 ? (scrollLeft + offsetX) / scrollWidth : 0.5,
+    y: scrollHeight > 0 ? (scrollTop + offsetY) / scrollHeight : 0.5,
+  }
+}
+
 /** The point at the viewport centre, as a ratio of the scrollable content. */
 export function zoomAnchor(
   scrollLeft: number,
@@ -39,9 +57,27 @@ export function zoomAnchor(
   scrollWidth: number,
   scrollHeight: number,
 ): ZoomAnchor {
+  return zoomAnchorAt(
+    scrollLeft,
+    scrollTop,
+    clientWidth / 2,
+    clientHeight / 2,
+    scrollWidth,
+    scrollHeight,
+  )
+}
+
+/** Scroll offsets that put the anchored point back at a viewport offset. */
+export function scrollForZoomAt(
+  anchor: ZoomAnchor,
+  offsetX: number,
+  offsetY: number,
+  scrollWidth: number,
+  scrollHeight: number,
+): { left: number; top: number } {
   return {
-    x: scrollWidth > 0 ? (scrollLeft + clientWidth / 2) / scrollWidth : 0.5,
-    y: scrollHeight > 0 ? (scrollTop + clientHeight / 2) / scrollHeight : 0.5,
+    left: anchor.x * scrollWidth - offsetX,
+    top: anchor.y * scrollHeight - offsetY,
   }
 }
 
@@ -53,10 +89,7 @@ export function scrollForZoom(
   scrollWidth: number,
   scrollHeight: number,
 ): { left: number; top: number } {
-  return {
-    left: anchor.x * scrollWidth - clientWidth / 2,
-    top: anchor.y * scrollHeight - clientHeight / 2,
-  }
+  return scrollForZoomAt(anchor, clientWidth / 2, clientHeight / 2, scrollWidth, scrollHeight)
 }
 
 export interface MainZoomLayout {
@@ -64,6 +97,12 @@ export interface MainZoomLayout {
   width: number
   /** Left and right padding that centres the zoomed page, in CSS px. */
   padding: number
+}
+
+/** A hidden sidebar adds the reclaimed width to the view's readability cap. */
+export function mainZoomCap(pageMaxWidth: number, reclaimedSidebar: number): number {
+  if (!(pageMaxWidth > 0)) return 0
+  return pageMaxWidth + Math.max(0, reclaimedSidebar)
 }
 
 export function mainZoomLayout(

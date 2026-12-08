@@ -395,6 +395,10 @@ async function renderMermaid(root: HTMLElement, isCancelled: () => boolean) {
   if (!blocks.length) return
 
   const mermaid = await getMermaid()
+  // A cancelled pass must leave the source in place. Replacing it with a host
+  // first would leave that host without a diagram, and the pass that replaces
+  // this one would find no blocks to render.
+  if (isCancelled()) return
   const targets: HTMLElement[] = []
 
   for (const code of blocks) {
@@ -408,7 +412,6 @@ async function renderMermaid(root: HTMLElement, isCancelled: () => boolean) {
   }
 
   for (const node of targets) {
-    if (isCancelled()) return
     try {
       await mermaid.run({ nodes: [node] })
     } catch (error) {

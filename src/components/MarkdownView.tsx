@@ -24,6 +24,7 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
   useEffect(() => {
     const root = ref.current
     if (!root) return
+    root.dataset.rendered = '0'
     let cancelled = false
     enhance(root, path, {
       source: content,
@@ -32,7 +33,11 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
       onSourceChange,
       rawUrl: rootApi.rawUrl,
       isCancelled: () => cancelled,
-    }).catch((error) => console.error('[mdlite] render', error))
+    })
+      .then(() => {
+        if (!cancelled) root.dataset.rendered = '1'
+      })
+      .catch((error) => console.error('[mdlite] render', error))
     return () => {
       cancelled = true
     }
@@ -60,6 +65,7 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
     <div
       className="markdown"
       ref={ref}
+      data-path={path}
       onClick={handleClick}
       dangerouslySetInnerHTML={{ __html: html }}
     />

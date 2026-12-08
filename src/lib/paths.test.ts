@@ -10,6 +10,7 @@ import {
   nativePath,
   pasteDirectory,
   relPath,
+  relativeInside,
   remapPath,
 } from './paths'
 
@@ -93,6 +94,17 @@ test('keeps the leading \\\\ of a UNC path', () => {
 test('content hashes are stable and distinct', () => {
   assert.equal(contentHash('hello'), contentHash('hello'))
   assert.notEqual(contentHash('hello'), contentHash('hello!'))
+})
+
+test('an OS file is root-relative only when it is inside the root', () => {
+  assert.equal(relativeInside('/vault', '/vault/notes/a.md'), 'notes/a.md')
+  assert.equal(relativeInside('/vault/', '/vault/notes/a.md'), 'notes/a.md')
+  assert.equal(relativeInside('/vault', '/vault'), '')
+  assert.equal(relativeInside('/vault', '/vaulted/a.md'), null)
+  assert.equal(relativeInside('/vault', '/other/a.md'), null)
+  assert.equal(relativeInside('C:\\vault', 'C:/vault/notes/a.md'), 'notes/a.md')
+  assert.equal(relativeInside('C:\\vault', 'c:\\VAULT\\Notes\\A.md'), 'Notes/A.md')
+  assert.equal(relativeInside('\\\\server\\share', '\\\\server\\share\\a.md'), 'a.md')
 })
 
 test('pastes into folders and next to files', () => {

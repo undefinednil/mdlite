@@ -22,6 +22,8 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | PDF | pdfjs-dist | 6.5 | Parsing PDFs, page canvases and the selectable text layer |
 | Icons | material-symbols | 0.48 | Interface icons |
 | Native dialogs | `@tauri-apps/plugin-dialog` | 2.8 | Folder picker and save dialog |
+| Printing | Tauri `WebviewWindow::print` | 2.12 | Native print dialog for the Markdown-to-PDF export |
+| Single instance | `tauri-plugin-single-instance` | 2 | Hands an OS-opened file to the running window |
 | Backend | Rust | 2021 edition, 1.77+ | Files, search, watching, config |
 | File watching | notify | 8 | Cross-platform filesystem events |
 | Directory walking | walkdir | 2 | Built-in search fallback |
@@ -48,7 +50,7 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 - **Mermaid.** Loaded only when a document contains a `mermaid` code block.
 - **Excalidraw.** Loaded with a dynamic import, so the large drawing bundle is not part of the first screen.
 - **material-symbols.** Icon font shipped through npm and bundled locally; no icon CDN at runtime.
-- **Tauri APIs.** `@tauri-apps/api/core` for `invoke` and `convertFileSrc`, `@tauri-apps/api/event` for change events, `@tauri-apps/api/window` for the title and close guard, the dialog plugin for native pickers, and the clipboard plugin for the system clipboard behind the `+` and `*` registers, the **Use system clipboard** switch and the sync from other apps.
+- **Tauri APIs.** `@tauri-apps/api/core` for `invoke` and `convertFileSrc`, `@tauri-apps/api/event` for change events and `mdlite:open-files`, `@tauri-apps/api/window` for the title and close guard, the dialog plugin for native pickers, the clipboard plugin for the system clipboard behind the `+` and `*` registers, the **Use system clipboard** switch and the sync from other apps, `WebviewWindow::print` for the PDF export, and the single-instance plugin so an OS-opened file reaches the running window.
 - **Tests.** `tsx` runs every TypeScript test file matching the `src/**/*.test.ts` glob in the `test` script. `jsdom` supplies the DOM for `editorKeys.test.ts`; the other test files run in Node.
 
 ## Back end

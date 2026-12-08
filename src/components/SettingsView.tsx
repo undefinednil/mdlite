@@ -794,7 +794,11 @@ export function SettingsView({
                         if (next.trim() === '') return
                         const value = Number(next)
                         if (Number.isFinite(value) && (value === 0 || (value >= 230 && value <= 600))) {
-                          update((current) => ({ ...current, sidebarWidth: Math.round(value) }))
+                          update((current) => ({
+                            ...current,
+                            sidebarWidth: Math.round(value),
+                            sidebarVisible: value > 0 ? true : current.sidebarVisible,
+                          }))
                         }
                       }}
                       onBlur={() => {

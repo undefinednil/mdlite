@@ -28,6 +28,7 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: 'app.togglePen', label: 'Presentation pen', hint: 'Open or close the drawing overlay in the reading view', scope: 'app', defaultBinding: 'ctrl+shift+w' },
   { id: 'app.focusTree', label: 'Focus the file tree', hint: 'Move keyboard focus to the sidebar', scope: 'app', defaultBinding: 'ctrl+h' },
   { id: 'app.focusMain', label: 'Focus the main area', hint: 'Move keyboard focus to the open file or folder', scope: 'app', defaultBinding: 'ctrl+l' },
+  { id: 'app.toggleSidebar', label: 'Toggle the sidebar', hint: 'Show or hide the file tree sidebar', scope: 'app', defaultBinding: 'ctrl+b' },
   { id: 'editor.pageDown', label: 'Page down', hint: 'Move down one screen in the editor', scope: 'editor', defaultBinding: 'alt+down' },
   { id: 'editor.pageUp', label: 'Page up', hint: 'Move up one screen in the editor', scope: 'editor', defaultBinding: 'alt+up' },
   { id: 'editor.halfPageDown', label: 'Half page down', hint: 'Scroll down half a screen and keep the cursor on its line', scope: 'editor', defaultBinding: 'ctrl+d' },

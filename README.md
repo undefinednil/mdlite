@@ -81,18 +81,20 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `⌘A` / `⌃A` / `Esc` | Tree: select all visible rows / clear the selection |
 | `x` `y` `p` `u` | Tree: cut, copy, paste, undo the last file operation |
 | `j` / `k` | Scroll smoothly in view mode; move the cursor in the folder table |
+| `←` / `→` | PDF: previous / next page, or spread in two-page view |
 | `gg` / `G` | View mode: glide to the top / bottom of the open view |
 | `⌃D` / `⌃U` | Scroll half a screen in the reading view and editor; `⌃U` clears a focused text input |
 | `⌥↓` / `⌥↑` | Move a full page in the editor |
 | `⌥⇧↓` / `⌥⇧↑` | Move the cursor to the last / first visible line without scrolling |
 | `⌃H` / `⌃L` | Focus the file tree / the main area |
+| `⌃B` | Show or hide the sidebar without changing its width (customizable) |
 | `⌃⇧V` | Toggle edit / view (also `⌃⇧E`) |
 | `⌃⇧W` | Open or close the presentation pen in the reading view |
 | `⌃S` | Save |
 | `⌃F` | Find in the open file: the find bar in the reading view, HTML preview or PDF, and the search panel in the editor |
 | `⌃W` | Close the open file and show its folder, or close Settings or Trash |
 | `⌃` + scroll | Zoom the main area (or the open PDF) in or out |
-| `⌃+` / `⌃-` / `⌃0` | Zoom the main area (or the open PDF) in, out, or back to 100% |
+| `⌃+` / `⌃-` / `⌃0` | Zoom the main area (or the open PDF) in, out, or back to 100%; in a PDF, `⌃0` fits the whole page |
 | Middle-drag | Pan the main area; useful when zoomed in |
 | `Enter` | Open the highlighted row, confirm a dialog, or activate the focused button |
 | `Esc` | Cancel a dialog, close the finder, or close Settings |

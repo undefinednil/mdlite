@@ -95,6 +95,7 @@ export interface AppSettings {
   wordWrap: boolean
   mainWidth: number
   sidebarWidth: number
+  sidebarVisible: boolean
   diagramMaxHeight: number
   showModeToggle: boolean
   showPenButton: boolean

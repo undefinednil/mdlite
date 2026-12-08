@@ -52,6 +52,7 @@ pub struct AppSettings {
     pub word_wrap: bool,
     pub main_width: u32,
     pub sidebar_width: u32,
+    pub sidebar_visible: bool,
     pub diagram_max_height: u32,
     pub show_mode_toggle: bool,
     pub show_pen_button: bool,
@@ -85,6 +86,7 @@ impl Default for AppSettings {
             word_wrap: true,
             main_width: 80,
             sidebar_width: 296,
+            sidebar_visible: true,
             diagram_max_height: 80,
             show_mode_toggle: true,
             show_pen_button: true,
@@ -345,6 +347,7 @@ mod tests {
         assert!(settings.word_wrap);
         assert_eq!(settings.main_width, 80);
         assert_eq!(settings.sidebar_width, 296);
+        assert!(settings.sidebar_visible);
         assert_eq!(settings.diagram_max_height, 80);
         assert!(settings.show_mode_toggle);
         assert!(settings.show_pen_button);

@@ -4,12 +4,15 @@ import {
   MAIN_ZOOM_MAX,
   MAIN_ZOOM_MIN,
   clampMainZoom,
+  mainZoomCap,
   mainZoomLayout,
   scrollForZoom,
+  scrollForZoomAt,
   stepMainZoom,
   usesFullMainWidth,
   wheelMainZoom,
   zoomAnchor,
+  zoomAnchorAt,
 } from './mainZoom'
 
 test('excalidraw, pdf and html view use the full width', () => {
@@ -42,6 +45,17 @@ test('a content max width caps the page so the left edge stays reachable', () =>
   assert.deepEqual(mainZoomLayout(1600, 100, 2, 1100), { width: 1100, padding: 0 })
 })
 
+test('a hidden sidebar adds its reclaimed width to the content cap', () => {
+  assert.equal(mainZoomCap(0, 296), 0)
+  assert.equal(mainZoomCap(1100, 0), 1100)
+  assert.equal(mainZoomCap(1100, 296), 1396)
+  assert.equal(mainZoomCap(1100, -20), 1100)
+  assert.deepEqual(mainZoomLayout(2000, 80, 1, mainZoomCap(1100, 296)), {
+    width: 1396,
+    padding: 302,
+  })
+})
+
 test('zoom steps stay inside the limits', () => {
   assert.equal(stepMainZoom(1, 1), 1.1)
   assert.equal(stepMainZoom(1, -1), 0.9)
@@ -64,6 +78,22 @@ test('a zoom keeps the point at the viewport centre', () => {
   assert.equal(anchor.x, 0.3)
   assert.equal(anchor.y, 350 / 1200)
   assert.deepEqual(scrollForZoom(anchor, 400, 300, 2000, 2400), { left: 400, top: 550 })
+})
+
+test('a zoom can keep the point under the cursor', () => {
+  const anchor = zoomAnchorAt(100, 200, 50, 60, 1000, 1200)
+  assert.equal(anchor.x, 0.15)
+  assert.equal(anchor.y, 260 / 1200)
+  assert.deepEqual(scrollForZoomAt(anchor, 50, 60, 2000, 2400), { left: 250, top: 460 })
+})
+
+test('the centre form matches an explicit centre offset', () => {
+  const anchor = zoomAnchor(40, 90, 500, 400, 1600, 2000)
+  assert.deepEqual(anchor, zoomAnchorAt(40, 90, 250, 200, 1600, 2000))
+  assert.deepEqual(
+    scrollForZoom(anchor, 500, 400, 2400, 4000),
+    scrollForZoomAt(anchor, 250, 200, 2400, 4000),
+  )
 })
 
 test('a page that fits stays centred when it starts to overflow', () => {

@@ -26,25 +26,26 @@ const run = (command, args, options = {}) =>
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function samplePdf() {
-  const pages = [
-    'BT /F1 24 Tf 40 100 Td (Hello PDF) Tj ET',
-    'BT /F1 24 Tf 40 100 Td (Second page) Tj ET',
-  ]
-  const page = (contents) =>
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents ${contents} 0 R >>`
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
-    page(6),
-    page(7),
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    null,
-    null,
-  ]
-  pages.forEach((content, index) => {
-    objects[index + 5] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
-  })
+function makePdf(width, height, labels) {
+  const objects = []
+  const fontId = labels.length + 3
+  const pages = labels.map((label, index) => ({
+    label,
+    pageId: index + 3,
+    contentId: labels.length + 4 + index,
+  }))
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>'
+  objects[2] = `<< /Type /Pages /Kids [${pages.map((page) => `${page.pageId} 0 R`).join(' ')}] /Count ${labels.length} >>`
+  for (const page of pages) {
+    objects[page.pageId] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${page.contentId} 0 R >>`
+  }
+  objects[fontId] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  for (const page of pages) {
+    const content = `BT /F1 24 Tf 40 100 Td (${page.label}) Tj ET`
+    objects[page.contentId] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
+  }
+  objects.shift()
   let body = '%PDF-1.4\n'
   const offsets = []
   objects.forEach((object, index) => {
@@ -56,6 +57,14 @@ function samplePdf() {
   for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
   return Buffer.from(body, 'latin1')
+}
+
+function samplePdf() {
+  return makePdf(300, 200, ['Hello PDF', 'Second page'])
+}
+
+function tallPdf() {
+  return makePdf(200, 300, ['Tall page one', 'Tall page two'])
 }
 
 async function build() {
@@ -101,6 +110,7 @@ async function main() {
   const page = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:sans-serif}</style></head><body><h1>HTML preview</h1>${Array.from({ length: 80 }, (_, index) => `<p>line ${index}</p>`).join('')}<script>document.body.dataset.ready="yes"</script></body></html>`
   fs.writeFileSync(path.join(vault, 'page.html'), page)
   fs.writeFileSync(path.join(vault, 'sample.pdf'), samplePdf())
+  fs.writeFileSync(path.join(vault, 'tall.pdf'), tallPdf())
   fs.copyFileSync(path.join(root, 'src', 'assets', 'logo.png'), path.join(vault, 'image.png'))
 
   const log = path.join(os.tmpdir(), `mdlite-e2e-${process.pid}.log`)
@@ -110,14 +120,9 @@ async function main() {
     stdio: ['ignore', out, out],
   })
 
-  // A background webview throttles timers, and the self-test would never finish.
-  if (process.platform === 'darwin') {
-    await wait(1500)
-    await run('osascript', [
-      '-e',
-      `tell application "System Events" to set frontmost of (first process whose unix id is ${child.pid}) to true`,
-    ]).catch(() => undefined)
-  }
+  // The app is deliberately left in the background: taking focus would
+  // interrupt whatever the user is doing. App Nap is disabled inside the app
+  // for a self-test run so the timers keep full speed.
 
   const report = path.join(vault, 'temp', '__selftest.json')
   let finished = false

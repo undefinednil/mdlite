@@ -18,6 +18,7 @@ export const defaultAppSettings: AppSettings = {
   wordWrap: true,
   mainWidth: 80,
   sidebarWidth: 296,
+  sidebarVisible: true,
   diagramMaxHeight: 80,
   showModeToggle: true,
   showPenButton: true,

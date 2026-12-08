@@ -19,6 +19,74 @@ export function fitPdfScale(
   return available / pageWidth
 }
 
+/** The width one page may use: the whole container, or half of it in two-page view. */
+export function pdfFitWidth(
+  containerWidth: number,
+  twoPage: boolean,
+  gap = PDF_PAGE_GAP,
+): number {
+  if (!(containerWidth > 0)) return containerWidth
+  return twoPage ? Math.max(0, (containerWidth - gap) / 2) : containerWidth
+}
+
+export interface PdfLayoutOptions {
+  twoPage: boolean
+  cover: boolean
+  reverse: boolean
+}
+
+/** Page numbers grouped into the rows the viewer draws, in reading order. */
+export function pdfRows(pageCount: number, options: PdfLayoutOptions): number[][] {
+  const rows: number[][] = []
+  let page = 1
+  if (options.twoPage && options.cover && pageCount > 0) {
+    rows.push([1])
+    page = 2
+  }
+  while (page <= pageCount) {
+    if (!options.twoPage) {
+      rows.push([page])
+      page += 1
+      continue
+    }
+    const pair = [page, page + 1].filter((value) => value <= pageCount)
+    rows.push(options.reverse ? pair.reverse() : pair)
+    page += 2
+  }
+  return rows
+}
+
+/**
+ * The largest scale where one page, or the two-page spread, fits inside the
+ * pane. The height is the whole pane: Fit page fills it edge to edge.
+ */
+export function fitPageScale(
+  containerWidth: number,
+  containerHeight: number,
+  pageWidth: number,
+  pageHeight: number,
+  twoPage: boolean,
+  gap = PDF_PAGE_GAP,
+): number {
+  if (!(containerWidth > 0) || !(containerHeight > 0)) return 0
+  if (!(pageWidth > 0) || !(pageHeight > 0)) return 0
+  const widthForPage = twoPage ? Math.max(0, (containerWidth - gap) / 2) : containerWidth
+  if (!(widthForPage > 0)) return 0
+  return Math.min(widthForPage / pageWidth, containerHeight / pageHeight)
+}
+
+/** The row a page jump lands on, or null when there is nowhere to go. */
+export function pdfRowStep(
+  rows: number[][],
+  activePage: number,
+  direction: 1 | -1,
+): number[] | null {
+  if (!rows.length) return null
+  const index = rows.findIndex((row) => row.includes(activePage))
+  const target = Math.max(0, Math.min(rows.length - 1, (index < 0 ? 0 : index) + direction))
+  return rows[target] ?? null
+}
+
 /** Page size in CSS px at a scale. A page never collapses to zero. */
 export function pdfDisplaySize(size: PdfSize, scale: number): PdfSize {
   const safe = Number.isFinite(scale) && scale > 0 ? scale : 1
