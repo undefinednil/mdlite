@@ -16,6 +16,7 @@ import {
   isReservedBinding,
   matchesBinding,
   matchesCommand,
+  toggleEditPress,
 } from './shortcuts'
 
 function event(init: Record<string, unknown>) {
@@ -127,6 +128,18 @@ test('matches the restored control defaults', () => {
   )
   assert.equal(matchesBinding('ctrl+e', event({ key: 'e', ctrlKey: true })), true)
   assert.equal(matchesBinding('ctrl+s', event({ key: 's', ctrlKey: true })), true)
+})
+
+test('the automated edit toggle avoids the plain-paste key off macOS', () => {
+  withPlatform('MacIntel', () => {
+    assert.deepEqual(toggleEditPress(), { key: 'v', ctrlKey: true, shiftKey: true })
+  })
+  withPlatform('Win32', () => {
+    assert.deepEqual(toggleEditPress(), { key: 'e', ctrlKey: true, shiftKey: true })
+  })
+  withPlatform('Linux x86_64', () => {
+    assert.deepEqual(toggleEditPress(), { key: 'e', ctrlKey: true, shiftKey: true })
+  })
 })
 
 test('treats uppercase keys as shift', () => {

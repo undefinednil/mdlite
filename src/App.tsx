@@ -28,7 +28,7 @@ import { createFileOperations, type FileOperations } from './lib/fileOperations'
 import { createSession, type SessionDialogs, type SessionSnapshot } from './lib/session'
 import { useSessionSnapshot } from './lib/useSession'
 import logoUrl from './assets/logo.png'
-import { fileType } from './lib/fileType'
+import { fileType, isImagePath, isPdfPath } from './lib/fileType'
 import { formatRelativeTime } from './lib/format'
 import { absPath, ancestors, baseName, dirname, fileName, isSameOrInside, relPath, relativeInside, remapPath, rootedKey, rootedPath } from './lib/paths'
 import { cssDropPoint, dropFolderFor, type DropFolder } from './lib/treeDrop'
@@ -43,6 +43,7 @@ import { isClearInputKey, isTextControl } from './lib/inputKeys'
 import { createSmoothScroller, halfPageDelta, scrollRatio, scrollTopAtRatio } from './lib/scroll'
 import { cycleKeyAction, cycleNavAction } from './lib/cycle'
 import { droppedFileAction } from './lib/drop'
+import { showsOpenFolderScreen } from './lib/firstScreen'
 import { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } from './lib/findInView'
 import { mainZoomCap, mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMainZoom, zoomAnchor, type ZoomAnchor } from './lib/mainZoom'
 import { pageMaxWidth } from './lib/pageWidth'
@@ -262,7 +263,7 @@ export default function App() {
   activeRootIdsRef.current = activeRootIds
   const rootsRef = useRef(roots)
   rootsRef.current = roots
-  const externalOpenRunningRef = useRef(false)
+  const externalOpenChainRef = useRef<Promise<void>>(Promise.resolve())
 
   const lookupNode = useCallback((path: RelPath, rootId?: string) => {
     const node = findNode(treesRef.current[rootId ?? focusedRootIdRef.current] ?? [], path)
@@ -802,7 +803,7 @@ export default function App() {
         for (const ancestor of ancestors(target.path)) next.add(ancestor)
         return { ...prev, [target.rootId]: next }
       })
-      await session.open(target.path, target.rootId)
+      if (!(await session.open(target.path, target.rootId))) return
       const snapshot = session.getSnapshot()
       const tab: OpenTab = {
         id: nextTabId(),
@@ -825,7 +826,7 @@ export default function App() {
     if (settingsRef.current.tabsEnabled) {
       const tab = tabsRef.current.find((entry) => entry.id === activeTabIdRef.current)
       if (!tab) return
-      await session.open(tab.path, tab.rootId)
+      if (!(await session.open(tab.path, tab.rootId))) return
       const snapshot = session.getSnapshot()
       setTabs((prev) =>
         prev.map((entry) => (entry.id === tab.id ? { ...entry, snapshot } : entry)),
@@ -1856,7 +1857,40 @@ export default function App() {
     return () => surface.removeEventListener('mousedown', onMouseDown)
   }, [])
 
-  const openScratchFile = useCallback(async (file: File) => {
+  const openScratchDocument = useCallback(
+    async (name: string, open: () => Promise<void>) => {
+      rememberScroll()
+      setPenOpen(false)
+      focusOnReadyRef.current = false
+      setShowSettings(false)
+      setShowTrash(false)
+      setFolderView(false)
+      folderViewRef.current = false
+      setSelected(null)
+      if (settingsRef.current.tabsEnabled) captureActiveTab()
+      await open()
+      setJump(null)
+      if (settingsRef.current.tabsEnabled) {
+        const snapshot = session.getSnapshot()
+        const tab: OpenTab = {
+          id: nextTabId(),
+          rootId: '',
+          path: relPath(name),
+          scratch: true,
+          name,
+          snapshot,
+        }
+        const nextTabs = placeTab(tabsRef.current, tab, settingsRef.current.tabLimit)
+        setTabs(nextTabs)
+        tabsRef.current = nextTabs
+        setActiveTabId(tab.id)
+        activeTabIdRef.current = tab.id
+      }
+    },
+    [captureActiveTab, nextTabId, rememberScroll, session],
+  )
+
+  const openScratchFile = useCallback(async (file: File, filePath?: AbsPath) => {
     if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     if (file.size > MAX_SCRATCH_BYTES) {
       setError(t('File is too large to open'))
@@ -1868,8 +1902,6 @@ export default function App() {
       return
     }
     if (settingsRef.current.tabsEnabled && !(await makeRoom())) return
-    rememberScroll()
-    setPenOpen(false)
     const hasExtension = /\.[^./\\]+$/.test(file.name)
     let content: string
     if (hasExtension) {
@@ -1887,32 +1919,21 @@ export default function App() {
         return
       }
     }
-    focusOnReadyRef.current = false
-    setShowSettings(false)
-    setShowTrash(false)
-    setFolderView(false)
-    folderViewRef.current = false
-    setSelected(null)
-    if (settingsRef.current.tabsEnabled) captureActiveTab()
-    await session.openScratch(file.name, content, file.size)
-    setJump(null)
-    if (settingsRef.current.tabsEnabled) {
-      const snapshot = session.getSnapshot()
-      const tab: OpenTab = {
-        id: nextTabId(),
-        rootId: '',
-        path: relPath(file.name),
-        scratch: true,
-        name: file.name,
-        snapshot,
-      }
-      const nextTabs = placeTab(tabsRef.current, tab, settingsRef.current.tabLimit)
-      setTabs(nextTabs)
-      tabsRef.current = nextTabs
-      setActiveTabId(tab.id)
-      activeTabIdRef.current = tab.id
-    }
-  }, [captureActiveTab, confirmSave, makeRoom, nextTabId, rememberScroll, session])
+    await openScratchDocument(
+      file.name,
+      () => session.openScratch(file.name, content, file.size, filePath),
+    )
+  }, [confirmSave, makeRoom, openScratchDocument, session])
+
+  const openScratchAsset = useCallback(
+    async (path: AbsPath) => {
+      if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
+      if (settingsRef.current.tabsEnabled && !(await makeRoom())) return
+      const name = fileName(path)
+      await openScratchDocument(name, () => session.openScratchAsset(name, api.assetUrl(path)))
+    },
+    [confirmSave, makeRoom, openScratchDocument, session],
+  )
 
   const importBundleInto = useCallback(async (rootId: string, dir: RelPath, source: AbsPath) => {
     const result = await api.forRoot(rootId).importBundle(source, dir)
@@ -2037,60 +2058,80 @@ export default function App() {
     }
   }, [])
 
-  const openExternalFiles = useCallback(
-    async (paths: AbsPath[]) => {
-      if (externalOpenRunningRef.current) return
-      externalOpenRunningRef.current = true
-      try {
-        const limit = settingsRef.current.tabsEnabled ? 5 : 1
-        for (const path of paths.slice(0, limit)) {
-          const match = rootsRef.current
-            .map((root) => ({ root, rel: relativeInside(root.path, path) }))
-            .filter(
-              (entry): entry is { root: RootEntry; rel: RelPath } => entry.rel !== null,
-            )
-            .sort((a, b) => b.root.path.length - a.root.path.length)[0]
-          if (match) {
-            if (!activeRootIdsRef.current.includes(match.root.id)) {
-              await setRootActive(match.root.id, true)
-            }
-            await selectFile(rootedPath(match.root.id, match.rel))
-            continue
-          }
-          const file = await fileFromPath(path, MAX_SCRATCH_BYTES)
-          if (file) await openScratchFile(file)
-        }
-      } finally {
-        externalOpenRunningRef.current = false
+  /** Opens an OS path with no root: a PDF or image goes to its viewer, text to the scratch editor. */
+  const openScratchPath = useCallback(
+    async (path: AbsPath) => {
+      if (isPdfPath(path) || isImagePath(path)) {
+        await openScratchAsset(path)
+        return
       }
+      const file = await fileFromPath(path, MAX_SCRATCH_BYTES)
+      if (file) await openScratchFile(file, path)
     },
-    [fileFromPath, openScratchFile, selectFile, setRootActive],
+    [fileFromPath, openScratchFile, openScratchAsset],
   )
+
+  /**
+   * Serializes OS-opened batches so a later one waits instead of being dropped:
+   * `open_paths_take` already removed the paths from the Rust queue.
+   */
+  const openExternalFiles = useCallback(
+    (paths: AbsPath[]): Promise<void> => {
+      externalOpenChainRef.current = externalOpenChainRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          const limit = settingsRef.current.tabsEnabled ? 5 : 1
+          for (const path of paths.slice(0, limit)) {
+            const match = rootsRef.current
+              .map((root) => ({ root, rel: relativeInside(root.path, path) }))
+              .filter(
+                (entry): entry is { root: RootEntry; rel: RelPath } => entry.rel !== null,
+              )
+              .sort((a, b) => b.root.path.length - a.root.path.length)[0]
+            if (match) {
+              if (!activeRootIdsRef.current.includes(match.root.id)) {
+                await setRootActive(match.root.id, true)
+              }
+              await selectFile(rootedPath(match.root.id, match.rel))
+              continue
+            }
+            await openScratchPath(path)
+          }
+        })
+      return externalOpenChainRef.current
+    },
+    [openScratchPath, selectFile, setRootActive],
+  )
+
+  /** Drains the OS-opened path queue; the event is only a nudge, the queue is the delivery. */
+  const takeExternalOpenFiles = useCallback(async () => {
+    try {
+      const paths = await api.openPaths()
+      if (paths.length) await openExternalFiles(paths)
+    } catch {
+      // a failed drain leaves the paths queued for the next take
+    }
+  }, [openExternalFiles])
 
   useEffect(() => {
     if (!infoReady) return
     let cancelled = false
     let off: (() => void) | null = null
     void api
-      .subscribeOpenFiles((paths) => {
-        if (!cancelled) void openExternalFiles(paths)
+      .subscribeOpenFiles(() => {
+        if (!cancelled) void takeExternalOpenFiles()
       })
       .then((unlisten) => {
         if (cancelled) unlisten()
         else off = unlisten
       })
       .catch(() => undefined)
-    void api
-      .openPaths()
-      .then((paths) => {
-        if (!cancelled && paths.length) void openExternalFiles(paths)
-      })
-      .catch(() => undefined)
+    void takeExternalOpenFiles()
     return () => {
       cancelled = true
       off?.()
     }
-  }, [infoReady, openExternalFiles])
+  }, [infoReady, takeExternalOpenFiles])
 
   const dropFolderAt = useCallback(
     (position: { x: number; y: number } | undefined): DropFolder | null => {
@@ -2149,10 +2190,9 @@ export default function App() {
         }
         return
       }
-      const file = await fileFromPath(absPath(action.path), MAX_SCRATCH_BYTES)
-      if (file) await openScratchFile(file)
+      await openScratchPath(absPath(action.path))
     },
-    [fileFromPath, importBundleInto, insertMedia, openScratchFile, session],
+    [fileFromPath, importBundleInto, insertMedia, openScratchPath, session],
   )
 
   useEffect(() => {
@@ -2557,7 +2597,7 @@ export default function App() {
 
         if (!infoReady) return <div className="centered muted">{t('Loading…')}</div>
 
-        if (roots.length === 0) {
+        if (showsOpenFolderScreen(roots.length, doc !== null)) {
           return (
             <div className="welcome">
               <img className="welcome-icon" src={logoUrl} alt="" />
@@ -2605,7 +2645,7 @@ export default function App() {
           <Suspense fallback={<div className="centered muted">{t('Loading PDF…')}</div>}>
             <PdfView
               ref={pdfViewRef}
-              url={docApi!.rawUrl(doc.path)}
+              url={scratch?.url ?? docApi!.rawUrl(doc.path)}
               name={baseName(doc.path)}
               initialScrollRatio={
                 scrollRatios.current.get(rootedKey({ rootId: doc.rootId, path: doc.path })) ?? 0
@@ -2619,7 +2659,7 @@ export default function App() {
           </Suspense>
         )
       }
-      return <MediaView path={doc.path} rootApi={docApi!} size={doc.size} />
+      return <MediaView path={doc.path} rootApi={docApi!} size={doc.size} url={scratch?.url} />
     }
 
     if (kind === 'excalidraw') {
@@ -2688,7 +2728,14 @@ export default function App() {
       )
     }
 
-    return <MediaView path={doc.path} rootApi={docApi!} size={doc.size} />
+    return (
+      <MediaView
+        path={doc.path}
+        rootApi={docApi!}
+        size={doc.size}
+        url={scratch?.url ?? (scratch?.filePath ? api.assetUrl(scratch.filePath) : undefined)}
+      />
+    )
   })()
 
   const fullMainWidth = !showSettings && !showTrash && !folderView && usesFullMainWidth(kind, mode)
@@ -3127,7 +3174,7 @@ export default function App() {
         >
           <div className="cycle-card">
             <div className="cycle-hint">
-              {t('Recent files — click a file, ⌃N/⌃P to move, Enter to open, Esc to cancel')}
+              {t('Recent files — click a file, ↑/↓ or ⌃N/⌃P to move, Enter to open, Esc to cancel')}
             </div>
             {cycle.items.map((item, index) => (
               <button

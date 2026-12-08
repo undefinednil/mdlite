@@ -2,6 +2,7 @@ import { t } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RelPath } from '../../shared/types'
 import { markDialogOpen, setDialogListener, type DialogRequest, type FolderChoice } from '../lib/dialogs'
+import { dialogButtonIndex, savePromptChoice } from '../lib/dialogKeys'
 import { rowLeading, rowMoveIndex, rowView } from '../lib/row'
 
 const NO_FOLDERS: FolderChoice[] = []
@@ -170,6 +171,30 @@ export function DialogHost() {
         cancel()
         return
       }
+      if (request.kind === 'save') {
+        const choice = savePromptChoice(event.key)
+        if (choice) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (choice === 'save') accept()
+          else discard()
+          return
+        }
+      }
+      {
+        const dialog = dialogRef.current
+        const buttons = dialog
+          ? Array.from(dialog.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+          : []
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        const next = dialogButtonIndex(event.key, current, buttons.length)
+        if (next !== null) {
+          event.preventDefault()
+          event.stopPropagation()
+          buttons[next]?.focus()
+          return
+        }
+      }
       if (
         event.key === 'Enter' &&
         document.activeElement instanceof HTMLButtonElement &&
@@ -208,7 +233,7 @@ export function DialogHost() {
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [request, filtered, folderIndex, cancel, accept, choose])
+  }, [request, filtered, folderIndex, cancel, accept, choose, discard])
 
   if (!request) return null
 

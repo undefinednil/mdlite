@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { markDialogOpen } from '../lib/dialogs'
+import { dialogButtonIndex } from '../lib/dialogKeys'
 import { t } from '../lib/i18n'
 import { PRINT_PAGE_SIZES, type PrintOrientation, type PrintPageSize } from '../lib/print'
 
@@ -25,6 +26,7 @@ export function PdfExportDialog({
   onExport,
 }: Props) {
   const exportRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     markDialogOpen(true)
@@ -34,10 +36,23 @@ export function PdfExportDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return
+      if (event.isComposing) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onCancel()
+        return
+      }
+      const dialog = dialogRef.current
+      const buttons = dialog
+        ? Array.from(dialog.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+        : []
+      const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      const next = dialogButtonIndex(event.key, current, buttons.length)
+      if (next === null) return
       event.preventDefault()
       event.stopPropagation()
-      onCancel()
+      buttons[next]?.focus()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -51,6 +66,7 @@ export function PdfExportDialog({
       }}
     >
       <div
+        ref={dialogRef}
         className="dialog pdf-export-dialog"
         role="dialog"
         aria-modal="true"

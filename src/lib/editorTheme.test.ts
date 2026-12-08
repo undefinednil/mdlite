@@ -72,12 +72,15 @@ function mount(extensions: import('@codemirror/state').Extension[]): InstanceTyp
 
 test('the bare editor keeps CodeMirror’s dotted focus outline', () => {
   const view = mount([])
-  assert.equal(window.getComputedStyle(view.dom).outline, '1px dotted #212121')
+  const outline = window.getComputedStyle(view.dom)
+  assert.equal(outline.outlineStyle, 'dotted')
+  assert.equal(outline.outlineWidth, '1px')
+  assert.equal(outline.outlineColor, 'rgb(33, 33, 33)')
   view.destroy()
 })
 
 test('the app editor theme removes the dotted focus outline', () => {
   const view = mount([editorTheme])
-  assert.equal(window.getComputedStyle(view.dom).outline, 'none')
+  assert.equal(window.getComputedStyle(view.dom).outlineStyle, 'none')
   view.destroy()
 })

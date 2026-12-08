@@ -1,8 +1,9 @@
 import { t } from './i18n'
-import type { FileDoc, RelPath } from '../../shared/types'
+import type { AbsPath, FileDoc, RelPath } from '../../shared/types'
 import { normalizeApiError, type Api, type RootApi } from '../api'
 import type { SaveChoice } from './dialogs'
 import { fileType } from './fileType'
+import { fileEol, normalizeEol, sameEolText, withEol } from './lineEndings'
 import { absPath, baseName, contentHash, isSameOrInside, relPath, remapPath } from './paths'
 
 export type SessionStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -24,6 +25,10 @@ export interface SessionConflict {
 
 export interface SessionScratch {
   name: string
+  /** Asset URL of a scratch PDF or image; a text scratch file carries its content instead. */
+  url?: string
+  /** Absolute path of the file a text scratch was opened from; save writes back to it. */
+  filePath?: AbsPath
 }
 
 export interface SessionSnapshot {
@@ -57,8 +62,10 @@ export interface SessionPorts {
 export interface Session {
   getSnapshot(): SessionSnapshot
   subscribe(listener: () => void): () => void
-  open(path: RelPath, rootId?: string): Promise<void>
-  openScratch(name: string, content: string, size: number): Promise<void>
+  /** Resolves `false` when a newer open superseded this one before it applied. */
+  open(path: RelPath, rootId?: string): Promise<boolean>
+  openScratch(name: string, content: string, size: number, filePath?: AbsPath): Promise<void>
+  openScratchAsset(name: string, url: string): Promise<void>
   close(): Promise<void>
   save(force?: boolean): Promise<boolean>
   discard(): Promise<void>
@@ -89,8 +96,16 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
   let saving: Promise<boolean> | null = null
   const listeners = new Set<() => void>()
 
+  let textCache: { source: SessionDocument; text: string } | null = null
+
+  /** The document text in the editor's LF form, normalized once per document. */
+  const documentText = (doc: SessionDocument): string => {
+    if (textCache?.source !== doc) textCache = { source: doc, text: normalizeEol(doc.content) }
+    return textCache.text
+  }
+
   const dirtyNow = (): boolean =>
-    document !== null && fileType(document.path).editable && draft !== document.content
+    document !== null && fileType(document.path).editable && draft !== documentText(document)
 
   const snapshotNow = (): SessionSnapshot => ({
     document,
@@ -112,7 +127,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     for (const listener of [...listeners]) listener()
   }
 
-  const open = async (path: RelPath, rootId = ''): Promise<void> => {
+  const open = async (path: RelPath, rootId = ''): Promise<boolean> => {
     const request = ++generation
     scratch = null
     conflict = null
@@ -133,7 +148,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       draft = ''
       status = 'ready'
       publish()
-      return
+      return true
     }
 
     if (fileType(path).media) {
@@ -149,7 +164,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       draft = ''
       status = 'ready'
       publish()
-      return
+      return true
     }
 
     document = null
@@ -159,7 +174,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
 
     try {
       const fresh = await rootApi.read(path)
-      if (request !== generation) return
+      if (request !== generation) return false
       document = {
         rootId,
         path: fresh.path,
@@ -168,12 +183,13 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
         size: fresh.size,
         binary: false,
       }
-      draft = fresh.content
+      draft = normalizeEol(fresh.content)
       status = 'ready'
       changeTick += 1
       publish()
+      return true
     } catch (error) {
-      if (request !== generation) return
+      if (request !== generation) return false
       const apiError = normalizeApiError(error)
       if (apiError.kind === 'binary') {
         const meta = lookup(path, rootId)
@@ -189,22 +205,50 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
         status = 'ready'
         changeTick += 1
         publish()
-        return
+        return true
       }
       document = null
       draft = ''
       status = 'error'
       loadError = apiError.message
       publish()
+      return true
     }
   }
 
-  const openScratch = async (name: string, content: string, size: number): Promise<void> => {
+  const openScratch = async (
+    name: string,
+    content: string,
+    size: number,
+    filePath?: AbsPath,
+  ): Promise<void> => {
     generation += 1
-    scratch = { name }
+    scratch = filePath ? { name, filePath } : { name }
     rootApi = null
     document = { rootId: '', path: relPath(name), content, mtime: 0, size, binary: false }
-    draft = content
+    draft = normalizeEol(content)
+    mode = 'view'
+    status = 'ready'
+    conflict = null
+    loadError = null
+    changeTick += 1
+    publish()
+  }
+
+  /** Opens a PDF or image outside every root; the viewer reads the file through `url`. */
+  const openScratchAsset = async (name: string, url: string): Promise<void> => {
+    generation += 1
+    scratch = { name, url }
+    rootApi = null
+    document = {
+      rootId: '',
+      path: relPath(name),
+      content: '',
+      mtime: 0,
+      size: 0,
+      binary: fileType(name).kind === 'pdf',
+    }
+    draft = ''
     mode = 'view'
     status = 'ready'
     conflict = null
@@ -232,7 +276,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
 
   const discard = async (): Promise<void> => {
     if (!document) return
-    draft = document.content
+    draft = documentText(document)
     conflict = null
     changeTick += 1
     publish()
@@ -241,9 +285,11 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
   const performSave = async (force: boolean): Promise<boolean> => {
     const scratchFile = scratch
     if (scratchFile) {
-      const target = await dialogs.chooseSavePath(scratchFile.name)
+      const scratchDoc = document
+      if (!scratchDoc || !fileType(scratchDoc.path).editable) return true
+      const content = withEol(draft, fileEol(scratchDoc.content))
+      const target = scratchFile.filePath ?? (await dialogs.chooseSavePath(scratchFile.name))
       if (!target) return false
-      const content = draft
       await api.saveText(absPath(target), content)
       if (scratch !== scratchFile) return true
       if (document) document = { ...document, content }
@@ -257,7 +303,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     if (!force && !dirtyNow()) return true
 
     const savedPath = current.path
-    const content = draft
+    const content = withEol(draft, fileEol(current.content))
     try {
       const result = await rootApi!.save(
         savedPath,
@@ -335,7 +381,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       size: fresh.size,
       binary: false,
     }
-    draft = fresh.content
+    draft = normalizeEol(fresh.content)
     conflict = null
     loadError = null
     status = 'ready'
@@ -400,7 +446,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       size: next.size,
       binary: false,
     }
-    if (replaceDraft) draft = next.content
+    if (replaceDraft) draft = normalizeEol(next.content)
     conflict = null
     loadError = null
     status = 'ready'
@@ -426,11 +472,11 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
       if (request !== generation) return
       if (!document || document.path !== current.path) return
       if (fresh.mtime === document.mtime && fresh.content === document.content) return
-      if (fresh.content === draft) {
+      if (sameEolText(fresh.content, draft)) {
         adopt(fresh, false)
         return
       }
-      if (document.content === draft) {
+      if (sameEolText(document.content, draft)) {
         adopt(fresh, true)
         return
       }
@@ -450,6 +496,7 @@ export function createSession({ api, dialogs, lookup }: SessionPorts): Session {
     },
     open,
     openScratch,
+    openScratchAsset,
     close,
     save,
     discard,

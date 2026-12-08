@@ -2,6 +2,7 @@ import { t } from '../lib/i18n'
 import { useEffect, useMemo, useRef } from 'react'
 import type { BundleFile } from '../../shared/types'
 import { markDialogOpen } from '../lib/dialogs'
+import { dialogButtonIndex } from '../lib/dialogKeys'
 import { formatSize } from '../lib/format'
 
 interface Props {
@@ -50,6 +51,20 @@ export function BundleExportDialog({
         event.stopPropagation()
         onCancel()
         return
+      }
+      {
+        const dialog = dialogRef.current
+        const buttons = dialog
+          ? Array.from(dialog.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+          : []
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        const next = dialogButtonIndex(event.key, current, buttons.length)
+        if (next !== null) {
+          event.preventDefault()
+          event.stopPropagation()
+          buttons[next]?.focus()
+          return
+        }
       }
       if (event.key !== 'Tab') return
       const dialog = dialogRef.current

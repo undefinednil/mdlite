@@ -514,12 +514,13 @@ impl AppState {
             .collect()
     }
 
-    /// Canonical paths of the active roots, so a folder compares equal to the
-    /// same folder reached through a symlink or a macOS `/private` alias.
+    /// Canonical paths of the active roots, normalised exactly like
+    /// [`real_dir`], so a folder compares equal whether it arrives through the
+    /// config, a symlink, a macOS `/private` alias or a Windows `\\?\` prefix.
     pub fn active_root_paths(&self) -> Vec<PathBuf> {
         self.active_roots()
             .into_iter()
-            .map(|(_, path)| fs::canonicalize(&path).unwrap_or(path))
+            .map(|(_, path)| real_dir(&path.to_string_lossy()).unwrap_or(path))
             .collect()
     }
 
@@ -762,5 +763,34 @@ mod tests {
             assert!(!gate.allowed);
             assert!(!gate.reason.is_empty());
         }
+    }
+
+    #[test]
+    fn active_root_paths_normalise_like_the_gate_expects() {
+        let dir = std::env::temp_dir().join(format!("mdlite-active-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            config: Mutex::new(Config {
+                roots: vec![RootEntry {
+                    id: "a".into(),
+                    name: "temp".into(),
+                    path: dir.to_string_lossy().to_string(),
+                    search: true,
+                }],
+                active: Some(vec!["a".into()]),
+                settings: AppSettings::default(),
+            }),
+            recents: Mutex::new(Vec::new()),
+            watchers: Mutex::new(HashMap::new()),
+        };
+
+        let active = state.active_root_paths();
+        let root = real_dir(&dir.to_string_lossy()).unwrap();
+        assert_eq!(active, vec![root.clone()]);
+        assert!(
+            self_test_gate(true, Some(Path::new("throwaway.json")), Some(&root), &active).allowed
+        );
+
+        fs::remove_dir_all(&dir).ok();
     }
 }

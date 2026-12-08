@@ -137,6 +137,16 @@ export function isMediaPath(path: string): boolean {
   return MEDIA_EXTENSIONS.has(name.slice(idx + 1).toLowerCase())
 }
 
+/** Whether an OS path names a PDF the page viewer opens from outside a root. */
+export function isPdfPath(path: string): boolean {
+  return fileType(fileName(path)).kind === 'pdf'
+}
+
+/** Whether an OS path names an image the image viewer opens from outside a root. */
+export function isImagePath(path: string): boolean {
+  return fileType(fileName(path)).kind === 'image'
+}
+
 export function fileType(path: string): FileType {
   const extension = extname(path)
   const spec = EXTENSIONS[extension]

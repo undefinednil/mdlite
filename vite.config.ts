@@ -22,5 +22,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Lazy vendors (mermaid/ELK, Excalidraw, pdf.js, Shiki) are intentionally large; the app is served locally, not over a network.
+    chunkSizeWarningLimit: 2000,
   },
 })

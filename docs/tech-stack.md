@@ -11,18 +11,18 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | App shell | Tauri | 2 | Native window, IPC, asset protocol, bundling |
 | Front end | React | 19.3 | UI components and screen state |
 | Language | TypeScript | 7.0 | Type checking for the front end |
-| Dev server and bundler | Vite | 8.3 | Fast development server and production bundle |
+| Dev server and bundler | Vite | 8.4 | Fast development server and production bundle |
 | Code editor | CodeMirror | 6 | Editing with syntax modes and history |
 | Vim layer | `@replit/codemirror-vim` | 6.4 | Vim keybindings in CodeMirror |
 | Markdown parser | markdown-it | 15.0 | Markdown to HTML |
-| Markdown sanitizer | dompurify | 3.4 | Removes scripts and event handlers before rendering |
-| Code highlighting | Shiki | 4.5 | Rendered code blocks |
-| Diagrams | Mermaid | 12.2 | Flowcharts and other diagrams in Markdown |
+| Markdown sanitizer | dompurify | 3.5 | Removes scripts and event handlers before rendering |
+| Code highlighting | Shiki | 4.6 | Rendered code blocks |
+| Diagrams | Mermaid | 12.4 | Flowcharts and other diagrams in Markdown |
 | Drawing | Excalidraw | 0.18 | Editing `.excalidraw` scenes |
 | PDF | pdfjs-dist | 6.5 | Parsing PDFs, page canvases and the selectable text layer |
-| Icons | material-symbols | 0.48 | Interface icons |
-| Native dialogs | `@tauri-apps/plugin-dialog` | 2.8 | Folder picker and save dialog |
-| Printing | Tauri `WebviewWindow::print` | 2.12 | Native print dialog for the Markdown-to-PDF export |
+| Icons | material-symbols | 0.50 | Interface icons |
+| Native dialogs | `@tauri-apps/plugin-dialog` | 2.9 | Folder picker and save dialog |
+| Printing | Tauri `WebviewWindow::print` | 2.13 | Native print dialog for the Markdown-to-PDF export |
 | Single instance | `tauri-plugin-single-instance` | 2 | Hands an OS-opened file to the running window |
 | Backend | Rust | 2021 edition, 1.77+ | Files, search, watching, config |
 | File watching | notify | 8 | Cross-platform filesystem events |
@@ -35,8 +35,8 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | Icon pipeline | sharp | 0.35 | Build-time image composition |
 | Static assets | vite-plugin-static-copy | 4.1 | Copies pdf.js CMaps and standard fonts into the build |
 | TypeScript runner | tsx | 4 | Runs the TypeScript test files and the icon script |
-| Test DOM | jsdom | 29 | DOM used by the editor-key tests |
-| Tauri CLI | `@tauri-apps/cli` | 2.12 | `dev` and `build` commands |
+| Test DOM | jsdom | 31 | DOM used by the editor-key tests |
+| Tauri CLI | `@tauri-apps/cli` | 2.13 | `dev` and `build` commands |
 
 ## Front end
 
@@ -65,7 +65,7 @@ The Rust side exposes 30 commands. Most filesystem work runs as async commands o
 - Content search with `rg` when available and a built-in fallback.
 - Recursive watching with debounce.
 - Typed Vim settings in the app config: leader, the two clipboard switches (both true by default), line numbers, indentation, search and remaps.
-- Opening a file in the operating system's default app and saving a temporary file wherever the user chooses.
+- Opening a file in the operating system's default app, and saving a temporary file back to its origin or wherever the user chooses.
 
 The heavy dependencies are deliberate: `notify` gives one watcher across macOS and Windows, `walkdir` keeps the fallback search simple, `regex` validates and runs patterns without spawning another process, and `zip` keeps `.mdlite` bundles as ordinary zips. `serde` keeps the IPC payloads typed on both sides. `pdfjs-dist` and its worker are loaded only when a PDF opens, so the main bundle stays small.
 

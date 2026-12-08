@@ -1,6 +1,9 @@
 import { emit } from '@tauri-apps/api/event'
 import { api } from '../api'
 import { contentHash, relPath } from './paths'
+import { isWindowsPlatform } from './platform'
+import { toggleEditPress } from './shortcuts'
+import { physicalDropPoint } from './treeDrop'
 
 export interface ShortcutCheck {
   id: string
@@ -46,6 +49,11 @@ function press(
     new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true, ...init }),
   )
   return event
+}
+
+function pressToggleEdit(target: EventTarget | null): KeyboardEvent {
+  const { key, ctrlKey, shiftKey } = toggleEditPress()
+  return press(target, key, { ctrlKey, shiftKey })
 }
 
 function treeRow(name: string): HTMLElement | null {
@@ -116,10 +124,7 @@ async function openFile(name: string): Promise<void> {
 
 async function ensureEditMode(): Promise<HTMLElement> {
   if (!document.querySelector('.cm-editor')) {
-    press(document.querySelector('.markdown') ?? document.body, 'v', {
-      ctrlKey: true,
-      shiftKey: true,
-    })
+    pressToggleEdit(document.querySelector('.markdown') ?? document.body)
     await waitFor('.cm-editor')
   }
   return editorContent()
@@ -127,10 +132,7 @@ async function ensureEditMode(): Promise<HTMLElement> {
 
 async function ensureViewMode(): Promise<void> {
   if (document.querySelector('.cm-editor')) {
-    press(document.querySelector('.cm-editor') ?? document.body, 'v', {
-      ctrlKey: true,
-      shiftKey: true,
-    })
+    pressToggleEdit(document.querySelector('.cm-editor') ?? document.body)
     for (let index = 0; index < 40 && document.querySelector('.cm-editor'); index += 1) {
       await wait(50)
     }
@@ -206,10 +208,14 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
   await rootApi
     .save(relPath('diagram.md'), diagram, 0, 0, contentHash(''), true)
     .catch(() => undefined)
+  await rootApi
+    .save(relPath('prompt.txt'), 'prompt one\n', 0, 0, contentHash(''), true)
+    .catch(() => undefined)
   await waitRow('long.md', 5000).catch(() => undefined)
   await waitRow('code.txt', 5000).catch(() => undefined)
   await waitRow('temp', 5000).catch(() => undefined)
   await waitRow('diagram.md', 5000).catch(() => undefined)
+  await waitRow('prompt.txt', 5000).catch(() => undefined)
 
   await record('roots.multiple', async () => {
     const roots = [...document.querySelectorAll<HTMLElement>('.tree-row[data-path=""]')]
@@ -376,7 +382,7 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
   await record('app.find', async () => {
     if (!document.querySelector('.markdown')) {
       const content = await ensureEditMode()
-      press(content, 'v', { ctrlKey: true, shiftKey: true })
+      pressToggleEdit(content)
       await waitFor('.markdown')
     }
     press(document.querySelector('.markdown') ?? document.body, 'f', { ctrlKey: true })
@@ -427,13 +433,10 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
 
   await record('app.toggleEdit', async () => {
     const content = await ensureEditMode()
-    press(content, 'v', { ctrlKey: true, shiftKey: true })
+    pressToggleEdit(content)
     await waitGone('.cm-editor')
     await waitFor('.markdown')
-    press(document.querySelector('.markdown') ?? document.body, 'v', {
-      ctrlKey: true,
-      shiftKey: true,
-    })
+    pressToggleEdit(document.querySelector('.markdown') ?? document.body)
     await waitFor('.cm-editor')
     return 'view <-> edit'
   })
@@ -643,19 +646,24 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     if (!main) throw new Error('the main area is not rendered')
     main.focus()
     const ratio = () => Number(frame.dataset.scrollRatio ?? '0')
+    // The preview scrolls smoothly unless reduced motion is on, so poll for the
+    // target instead of guessing how long the animation takes on this machine.
+    const waitRatio = async (reached: (value: number) => boolean) => {
+      for (let index = 0; index < 60 && !reached(ratio()); index += 1) await wait(50)
+    }
     press(main, 'j')
-    await wait(500)
+    await waitRatio((value) => value > 0)
     if (!(ratio() > 0)) {
       throw new Error(`j did not scroll the preview (${frame.dataset.scrollRatio ?? 'none'})`)
     }
     press(main, 'G', { shiftKey: true })
-    await wait(600)
+    await waitRatio((value) => value >= 0.99)
     if (ratio() < 0.99) {
       throw new Error(`G did not reach the bottom (${frame.dataset.scrollRatio ?? 'none'})`)
     }
     press(main, 'g')
     press(main, 'g')
-    await wait(600)
+    await waitRatio((value) => value <= 0.01)
     if (ratio() > 0.01) {
       throw new Error(`gg did not reach the top (${frame.dataset.scrollRatio ?? 'none'})`)
     }
@@ -1914,6 +1922,76 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return 'closed the active tab'
   })
 
+  await record('savePrompt.keys', async () => {
+    const promptDirty = () =>
+      [...document.querySelectorAll<HTMLElement>('.main-tab')].some(
+        (tab) =>
+          (tab.textContent ?? '').includes('prompt.txt') &&
+          Boolean(tab.querySelector('.main-tab-dirty')),
+      )
+
+    await openFile('prompt.txt')
+    const content = await ensureEditMode()
+    press(content, 'Escape')
+    press(content, 'g')
+    press(content, 'g')
+    await wait(80)
+    press(content, 'x')
+    await wait(120)
+    if (!promptDirty()) throw new Error('the edit did not mark the file dirty')
+
+    press(document.activeElement ?? content, 'w', { ctrlKey: true })
+    await waitFor<HTMLElement>('.dialog')
+    const focused = () => document.activeElement?.textContent ?? ''
+    for (let index = 0; index < 20 && !focused().includes('Save'); index += 1) await wait(25)
+    if (!focused().includes('Save')) throw new Error(`the prompt did not focus Save: ${focused()}`)
+
+    press(document.activeElement, 'ArrowLeft')
+    await wait(60)
+    if (!focused().includes('Don’t save')) {
+      throw new Error(`ArrowLeft did not reach Don’t save: ${focused()}`)
+    }
+    press(document.activeElement, 'Escape')
+    await waitGone('.dialog')
+    if (!promptDirty()) throw new Error('Escape cleared the draft')
+
+    press(document.activeElement ?? content, 'w', { ctrlKey: true })
+    await waitFor<HTMLElement>('.dialog')
+    press(document.body, 'n')
+    await waitGone('.dialog')
+    for (let index = 0; index < 40 && promptDirty(); index += 1) await wait(50)
+    if (promptDirty()) throw new Error('n did not discard the draft')
+    const kept = await rootApi.read(relPath('prompt.txt'))
+    if (kept.content !== 'prompt one\n') {
+      throw new Error(`n changed the file on disk: ${JSON.stringify(kept.content)}`)
+    }
+
+    await openFile('prompt.txt')
+    const again = await ensureEditMode()
+    press(again, 'Escape')
+    press(again, 'g')
+    press(again, 'g')
+    await wait(80)
+    press(again, 'x')
+    await wait(120)
+    if (!promptDirty()) throw new Error('the second edit did not mark the file dirty')
+    press(again, 'w', { ctrlKey: true })
+    await waitFor<HTMLElement>('.dialog')
+    press(document.body, 'y')
+    await waitGone('.dialog')
+    let saved = await rootApi.read(relPath('prompt.txt'))
+    for (let index = 0; index < 40 && saved.content !== 'rompt one\n'; index += 1) {
+      await wait(50)
+      saved = await rootApi.read(relPath('prompt.txt'))
+    }
+    if (saved.content !== 'rompt one\n') {
+      throw new Error(`y wrote the wrong content: ${JSON.stringify(saved.content)}`)
+    }
+    for (let index = 0; index < 40 && promptDirty(); index += 1) await wait(50)
+    if (promptDirty()) throw new Error('y left the file dirty')
+    return 'the save prompt answers to the arrow keys, n and y'
+  })
+
   await record('tabs.switch', async () => {
     await openFile('note.md')
     await waitFor('.main-tab.active')
@@ -2118,7 +2196,13 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     row.scrollIntoView({ block: 'center' })
     await wait(100)
     const rect = row.getBoundingClientRect()
-    const position = { x: rect.left + 40, y: rect.top + rect.height / 2 }
+    // Wry reports the drag position in device pixels on Windows; the app scales
+    // it back, so the synthetic event has to be scaled up the same way.
+    const position = physicalDropPoint(
+      { x: rect.left + 40, y: rect.top + rect.height / 2 },
+      window.devicePixelRatio || 1,
+      isWindowsPlatform(),
+    )
     await emit('tauri://drag-enter', { paths: [bundle], position })
     let marked: Element | null = null
     for (let index = 0; index < 40; index += 1) {

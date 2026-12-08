@@ -9,15 +9,16 @@ interface Props {
   path: RelPath
   rootApi: RootApi
   size: number
+  url?: string
 }
 
-export function MediaView({ path, rootApi, size }: Props) {
+export function MediaView({ path, rootApi, size, url }: Props) {
   const kind = fileType(path).kind
 
   if (kind === 'image' || kind === 'svg') {
     return (
       <div className="media-view">
-        <img src={rootApi.rawUrl(path)} alt={baseName(path)} />
+        <img src={url ?? rootApi.rawUrl(path)} alt={baseName(path)} />
       </div>
     )
   }

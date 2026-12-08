@@ -104,6 +104,15 @@ export function isMacPlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent)
 }
 
+/**
+ * The key an automated press should use for `app.toggleEdit`. The editor keeps
+ * Ctrl+Shift+V as plain paste off macOS, so only macOS can use that
+ * alternative; the other platforms press the second one, Ctrl+Shift+E.
+ */
+export function toggleEditPress(): { key: string; ctrlKey: boolean; shiftKey: boolean } {
+  return { key: isMacPlatform() ? 'v' : 'e', ctrlKey: true, shiftKey: true }
+}
+
 const KEY_ALIASES: Record<string, string> = {
   escape: 'esc',
   esc: 'esc',

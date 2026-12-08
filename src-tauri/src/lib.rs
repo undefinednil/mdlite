@@ -105,6 +105,7 @@ fn collect_file_args<I: Iterator<Item = String>>(args: I, cwd: &Path) -> Vec<Str
 }
 
 /// Keeps existing local files from macOS `Opened` URLs.
+#[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
 fn file_urls_to_paths(urls: &[tauri::Url]) -> Vec<String> {
     let mut files = Vec::new();
     for url in urls {
@@ -145,6 +146,26 @@ fn queue_opens(app: &AppHandle, paths: Vec<String>) {
     if !added.is_empty() {
         let _ = app.emit(OPEN_FILES_EVENT, &added);
     }
+}
+
+/// Raises the main window when the OS hands it files to open, so an "Open with"
+/// launch is noticed. A self-test run must stay in the background.
+fn focus_main_window(app: &AppHandle) {
+    if std::env::var("MDLITE_SELFTEST").ok().as_deref() == Some("1") {
+        return;
+    }
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Queues OS-opened paths and brings the window forward when there are any.
+fn queue_opens_focused(app: &AppHandle, paths: Vec<String>) {
+    if !paths.is_empty() {
+        focus_main_window(app);
+    }
+    queue_opens(app, paths);
 }
 
 #[tauri::command]
@@ -587,7 +608,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let paths = collect_file_args(argv.into_iter(), Path::new(&cwd));
-            queue_opens(app, paths);
+            queue_opens_focused(app, paths);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -637,7 +658,7 @@ pub fn run() {
             }
             sync_watchers(&app.handle().clone());
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            queue_opens(app.handle(), collect_file_args(std::env::args(), &cwd));
+            queue_opens_focused(app.handle(), collect_file_args(std::env::args(), &cwd));
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -646,7 +667,7 @@ pub fn run() {
     app.run(|app, event| {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = event {
-            queue_opens(app, file_urls_to_paths(&urls));
+            queue_opens_focused(app, file_urls_to_paths(&urls));
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         {

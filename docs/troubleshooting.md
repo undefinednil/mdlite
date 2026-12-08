@@ -43,7 +43,7 @@ Remove the app from the Dock and add it back if the old icon remains.
 
 **Cause:** Files opened from a root are read by `read_file`, which rejects text over 8 MiB. SVG and Excalidraw are text and go through the same cap. Raster images and video open through the asset protocol and are not affected.
 
-Dropped files above 4,000,000 bytes are rejected; the read cap inside a root is 8 MiB. A file in that gap opens from a root but not as a temporary drop.
+Dropped files above 4,000,000 bytes are rejected; the read cap inside a root is 8 MiB. A file in that gap opens from a root but not as a temporary drop. PDFs and images are not read as text, so outside a root a PDF uses the 200 MB PDF display cap instead and an image opens through the asset protocol.
 
 **Fix:** If a dropped file is under 8 MiB, open it from inside a root instead. Above 8 MiB, open it in another editor or reduce its size. SVG and Excalidraw files hit the 8 MiB cap even when opened from a root.
 

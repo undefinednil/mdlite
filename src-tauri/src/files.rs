@@ -638,8 +638,8 @@ mod tests {
         let error = read_text(&root, "blob").unwrap_err();
         assert_eq!(error.kind, "binary");
 
-        fs::write(root.join("nul"), b"a\0b").unwrap();
-        let error = read_text(&root, "nul").unwrap_err();
+        fs::write(root.join("nul-byte"), b"a\0b").unwrap();
+        let error = read_text(&root, "nul-byte").unwrap_err();
         assert_eq!(error.kind, "binary");
 
         fs::remove_dir_all(&root).ok();

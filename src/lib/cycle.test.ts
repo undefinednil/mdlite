@@ -24,6 +24,13 @@ test('releasing Ctrl does nothing, so the menu stays open', () => {
   assert.equal(key('Control', { isOpen: true }), null)
 })
 
+test('the arrow keys walk the open recent-file menu', () => {
+  assert.equal(key('ArrowDown', { isOpen: true }), 'next')
+  assert.equal(key('ArrowUp', { isOpen: true }), 'previous')
+  assert.equal(key('ArrowDown'), null)
+  assert.equal(key('ArrowUp'), null)
+})
+
 test('Ctrl+N and Ctrl+P step the open recent-file menu', () => {
   assert.equal(cycleNavAction({ key: 'n', ctrlKey: true }), 'next')
   assert.equal(cycleNavAction({ key: 'N', ctrlKey: true }), 'next')

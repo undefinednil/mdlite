@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cssDropPoint, dropFolderFor } from './treeDrop'
+import { cssDropPoint, dropFolderFor, physicalDropPoint } from './treeDrop'
 
 test('a drop lands in the folder row or in the folder that holds a file row', () => {
   assert.deepEqual(dropFolderFor({ rootId: 'a', path: 'temp', dir: true }), {
@@ -30,4 +30,11 @@ test('a logical drag position is used as is and a physical one is divided', () =
   assert.deepEqual(cssDropPoint({ x: 240, y: 680 }, 2, true), { x: 120, y: 340 })
   assert.deepEqual(cssDropPoint({ x: 240, y: 680 }, 0, true), { x: 240, y: 680 })
   assert.deepEqual(cssDropPoint({ x: 120, y: 340 }, 1, true), { x: 120, y: 340 })
+})
+
+test('a synthetic drag point is scaled up on the platform that reports device pixels', () => {
+  assert.deepEqual(physicalDropPoint({ x: 120, y: 340 }, 2, false), { x: 120, y: 340 })
+  assert.deepEqual(physicalDropPoint({ x: 120, y: 340 }, 2, true), { x: 240, y: 680 })
+  assert.deepEqual(physicalDropPoint({ x: 120, y: 340 }, 0, true), { x: 120, y: 340 })
+  assert.deepEqual(physicalDropPoint({ x: 120, y: 340 }, 1, true), { x: 120, y: 340 })
 })

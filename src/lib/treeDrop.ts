@@ -37,3 +37,17 @@ export function cssDropPoint(
   const scale = physical && ratio > 0 ? ratio : 1
   return { x: position.x / scale, y: position.y / scale }
 }
+
+/**
+ * The inverse of `cssDropPoint`, for a synthetic drag event: a point measured
+ * in the webview must be scaled up on the platform that reports device pixels,
+ * so the app divides it back to the same CSS pixel.
+ */
+export function physicalDropPoint(
+  point: { x: number; y: number },
+  ratio: number,
+  physical: boolean,
+): { x: number; y: number } {
+  const scale = physical && ratio > 0 ? ratio : 1
+  return { x: point.x * scale, y: point.y * scale }
+}

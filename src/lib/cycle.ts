@@ -17,12 +17,15 @@ export interface CycleNavInput {
 
 /**
  * Maps a key event to the recent-file menu. The menu stays open when Ctrl is
- * released; Enter opens the highlighted file and Escape closes the menu.
+ * released; Enter opens the highlighted file, the arrow keys walk the list and
+ * Escape closes the menu.
  */
 export function cycleKeyAction(input: CycleKeyInput): CycleKeyAction {
   if (input.isOpen) {
     if (input.key === 'Escape') return 'cancel'
     if (input.key === 'Enter') return 'open'
+    if (input.key === 'ArrowDown') return 'next'
+    if (input.key === 'ArrowUp') return 'previous'
   }
   if (input.next) return 'next'
   if (input.previous) return 'previous'

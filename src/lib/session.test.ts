@@ -4,7 +4,7 @@ import type { RelPath } from '../../shared/types'
 import { ApiError } from '../api'
 import type { SaveChoice } from './dialogs'
 import { createFakeApi } from './fakeApi'
-import { relPath } from './paths'
+import { absPath, relPath } from './paths'
 import { createSession, type SessionDialogs, type SessionLookup } from './session'
 
 function createDialogs(choice: SaveChoice = 'cancel', target: string | null = null) {
@@ -67,7 +67,7 @@ test('opens a text document into the snapshot and leaves it clean', async () => 
     lookup: lookupFrom({}),
   })
 
-  await session.open(relPath('notes/a.md'))
+  assert.equal(await session.open(relPath('notes/a.md')), true)
   const state = session.getSnapshot()
 
   assert.equal(state.status, 'ready')
@@ -171,6 +171,78 @@ test('derives dirty once from the document and the draft', async () => {
 
   session.setDraft('')
   assert.equal(session.getSnapshot().dirty, true)
+})
+
+test('opens a CRLF document clean and saves the file ending back', async () => {
+  const api = createFakeApi({ files: { 'notes/crlf.txt': 'one\r\ntwo\r\n' } })
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({}),
+  })
+
+  await session.open(relPath('notes/crlf.txt'))
+  assert.equal(session.getSnapshot().draft, 'one\ntwo\n')
+  assert.equal(session.getSnapshot().dirty, false)
+
+  session.setDraft('one\nTWO\n')
+  assert.equal(session.getSnapshot().dirty, true)
+
+  await session.save()
+  const state = session.getSnapshot()
+  assert.equal(state.dirty, false)
+  assert.equal(state.document?.content, 'one\r\nTWO\r\n')
+  assert.equal((await api.read(relPath('notes/crlf.txt'))).content, 'one\r\nTWO\r\n')
+})
+
+test('discards a CRLF document back to a clean normalized draft', async () => {
+  const api = createFakeApi({ files: { 'notes/crlf.txt': 'one\r\ntwo\r\n' } })
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({}),
+  })
+
+  await session.open(relPath('notes/crlf.txt'))
+  session.setDraft('changed')
+  await session.discard()
+
+  const state = session.getSnapshot()
+  assert.equal(state.draft, 'one\ntwo\n')
+  assert.equal(state.dirty, false)
+})
+
+test('adopts a disk copy that only differs in line endings', async () => {
+  const api = createFakeApi({ files: { 'notes/a.md': 'one\ntwo\n' } })
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({}),
+  })
+
+  await session.open(relPath('notes/a.md'))
+  api.writeFile(relPath('notes/a.md'), 'one\r\ntwo\r\n')
+  await session.reconcileDisk([relPath('notes/a.md')])
+
+  const state = session.getSnapshot()
+  assert.equal(state.conflict, null)
+  assert.equal(state.document?.content, 'one\r\ntwo\r\n')
+  assert.equal(state.draft, 'one\ntwo\n')
+  assert.equal(state.dirty, false)
+})
+
+test('saves a scratch file with its original line ending', async () => {
+  const api = createFakeApi()
+  const dialogs = createDialogs('cancel', '/exports/note.txt')
+  const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
+
+  await session.openScratch('note.txt', 'one\r\ntwo\r\n', 12)
+  assert.equal(session.getSnapshot().draft, 'one\ntwo\n')
+  assert.equal(session.getSnapshot().dirty, false)
+
+  session.setDraft('one\nTWO\n')
+  assert.equal(await session.save(), true)
+  assert.equal(api.exported.get('/exports/note.txt'), 'one\r\nTWO\r\n')
 })
 
 test('saves the draft, updates the document and shows the saved timestamp', async () => {
@@ -308,7 +380,29 @@ test('settle saves or discards when asked', async () => {
   assert.equal((await api.read(relPath('notes/a.md'))).content, 'two')
 })
 
-test('saving a dropped scratch file clears dirty and shows the saved timestamp', async () => {
+test('saving a scratch file with an origin writes back in place without a dialog', async () => {
+  const api = createFakeApi()
+  const dialogs = createDialogs('cancel', null)
+  const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
+
+  await session.openScratch('note.md', 'one', 3, absPath('/tmp/note.md'))
+  assert.deepEqual(session.getSnapshot().scratch, { name: 'note.md', filePath: '/tmp/note.md' })
+  session.setDraft('two')
+  assert.equal(session.getSnapshot().dirty, true)
+
+  const saved = await session.save()
+  const state = session.getSnapshot()
+
+  assert.equal(saved, true)
+  assert.equal(state.dirty, false)
+  assert.equal(state.document?.content, 'two')
+  assert.ok(state.savedAt > 0)
+  assert.deepEqual(dialogs.targets, [])
+  assert.deepEqual(dialogs.asked, [])
+  assert.equal(api.exported.get('/tmp/note.md'), 'two')
+})
+
+test('saving a scratch file without an origin asks for a path and clears dirty', async () => {
   const api = createFakeApi()
   const dialogs = createDialogs('cancel', '/exports/note.md')
   const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
@@ -329,6 +423,36 @@ test('saving a dropped scratch file clears dirty and shows the saved timestamp',
   assert.equal(api.exported.get('/exports/note.md'), 'two')
 })
 
+test('settle saves a scratch file with an origin in place without asking for a path', async () => {
+  const api = createFakeApi()
+  const dialogs = createDialogs('save', '/exports/note.md')
+  const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
+
+  await session.openScratch('note.md', 'one', 3, absPath('/tmp/note.md'))
+  session.setDraft('two')
+
+  assert.equal(await session.settle(), true)
+  assert.deepEqual(session.getSnapshot().scratch, { name: 'note.md', filePath: '/tmp/note.md' })
+  assert.equal(session.getSnapshot().dirty, false)
+  assert.deepEqual(dialogs.targets, [])
+  assert.equal(api.exported.get('/tmp/note.md'), 'two')
+})
+
+test('restores a captured scratch tab with its origin path', async () => {
+  const api = createFakeApi()
+  const session = createSession({ api, dialogs: createDialogs().port, lookup: lookupFrom({}) })
+
+  await session.openScratch('note.md', 'one', 3, absPath('/tmp/note.md'))
+  const captured = session.getSnapshot()
+  await session.close()
+
+  session.restore(captured)
+  session.setDraft('two')
+  assert.deepEqual(session.getSnapshot().scratch, { name: 'note.md', filePath: '/tmp/note.md' })
+  assert.equal(await session.save(), true)
+  assert.equal(api.exported.get('/tmp/note.md'), 'two')
+})
+
 test('cancelling the scratch save keeps the draft dirty', async () => {
   const api = createFakeApi()
   const dialogs = createDialogs('cancel', null)
@@ -340,6 +464,45 @@ test('cancelling the scratch save keeps the draft dirty', async () => {
   assert.equal(await session.save(), false)
   assert.equal(session.getSnapshot().dirty, true)
   assert.equal(session.getSnapshot().document?.content, 'one')
+})
+
+test('opens a scratch PDF with its asset URL and never exports it as text', async () => {
+  const api = createFakeApi()
+  const dialogs = createDialogs('save', '/exports/report.pdf')
+  const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
+
+  await session.openScratchAsset('report.pdf', 'asset://localhost/report.pdf')
+  const state = session.getSnapshot()
+
+  assert.deepEqual(state.scratch, { name: 'report.pdf', url: 'asset://localhost/report.pdf' })
+  assert.equal(state.status, 'ready')
+  assert.equal(state.document?.path, 'report.pdf')
+  assert.equal(state.document?.binary, true)
+  assert.equal(state.dirty, false)
+
+  assert.equal(await session.save(), true)
+  assert.equal(await session.save(true), true)
+  assert.deepEqual(dialogs.targets, [])
+})
+
+test('opens a scratch image with its asset URL and never exports it as text', async () => {
+  const api = createFakeApi()
+  const dialogs = createDialogs('save', '/exports/photo.png')
+  const session = createSession({ api, dialogs: dialogs.port, lookup: lookupFrom({}) })
+
+  await session.openScratchAsset('photo.png', 'asset://localhost/photo.png')
+  const state = session.getSnapshot()
+
+  assert.deepEqual(state.scratch, { name: 'photo.png', url: 'asset://localhost/photo.png' })
+  assert.equal(state.status, 'ready')
+  assert.equal(state.document?.path, 'photo.png')
+  assert.equal(state.document?.binary, false)
+  assert.equal(state.dirty, false)
+
+  assert.equal(await session.save(), true)
+  assert.equal(await session.save(true), true)
+  assert.deepEqual(dialogs.targets, [])
+  assert.deepEqual(session.getSnapshot().scratch, { name: 'photo.png', url: 'asset://localhost/photo.png' })
 })
 
 test('ignores a late read from an earlier selection', async () => {
@@ -360,13 +523,41 @@ test('ignores a late read from an earlier selection', async () => {
   })
 
   const first = session.open(relPath('a.md'))
-  await session.open(relPath('b.md'))
+  assert.equal(await session.open(relPath('b.md')), true)
   release()
-  await first
+  assert.equal(await first, false)
 
   const state = session.getSnapshot()
   assert.equal(state.document?.path, 'b.md')
   assert.equal(state.draft, 'B')
+})
+
+test('reports a root open superseded by a scratch file as not applied', async () => {
+  const api = createFakeApi({ files: { 'a.md': 'A' } })
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const original = api.read.bind(api)
+  api.read = async (path) => {
+    if (path === relPath('a.md')) await gate
+    return original(path)
+  }
+  const session = createSession({
+    api,
+    dialogs: createDialogs().port,
+    lookup: lookupFrom({}),
+  })
+
+  const first = session.open(relPath('a.md'))
+  await session.openScratch('drop.md', 'dropped', 7)
+  release()
+  assert.equal(await first, false)
+
+  const state = session.getSnapshot()
+  assert.equal(state.scratch?.name, 'drop.md')
+  assert.equal(state.document?.path, 'drop.md')
+  assert.equal(state.draft, 'dropped')
 })
 
 test('closing the session clears the document and ignores pending reads', async () => {
@@ -389,7 +580,7 @@ test('closing the session clears the document and ignores pending reads', async 
   const first = session.open(relPath('a.md'))
   await session.close()
   release()
-  await first
+  assert.equal(await first, false)
 
   const state = session.getSnapshot()
   assert.equal(state.document, null)

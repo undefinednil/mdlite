@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fileType, formatKind, iconFor, iconTone, isMediaPath } from './fileType'
+import { fileType, formatKind, iconFor, iconTone, isImagePath, isMediaPath, isPdfPath } from './fileType'
 
 const MARKDOWN = ['md', 'markdown', 'mdx']
 const DIAGRAM = ['excalidraw', 'svg']
@@ -193,6 +193,34 @@ test('drop predicate accepts every text extension the editor opens', () => {
   assert.equal(fileType('photo.png').droppable, false)
   assert.equal(fileType('archive.xyz').droppable, false)
   assert.equal(fileType('doc.pdf').droppable, false)
+})
+
+test('pdf paths match the viewer on any OS separator', () => {
+  assert.equal(isPdfPath('doc.pdf'), true)
+  assert.equal(isPdfPath('DOC.PDF'), true)
+  assert.equal(isPdfPath('notes/a.pdf'), true)
+  assert.equal(isPdfPath('C:\\tmp\\report.pdf'), true)
+  assert.equal(isPdfPath('C:\\tmp\\report.pdf.bak'), false)
+  assert.equal(isPdfPath('C:\\tmp\\report'), false)
+  assert.equal(isPdfPath('C:\\pdf.notes\\README'), false)
+  assert.equal(isPdfPath('doc.md'), false)
+})
+
+test('image paths match the viewer on any OS separator', () => {
+  assert.equal(isImagePath('photo.png'), true)
+  assert.equal(isImagePath('PHOTO.PNG'), true)
+  assert.equal(isImagePath('pics/cat.jpg'), true)
+  assert.equal(isImagePath('pics/cat.jpeg'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.gif'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.webp'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.avif'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.bmp'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.ico'), true)
+  assert.equal(isImagePath('C:\\tmp\\photo.png.bak'), false)
+  assert.equal(isImagePath('C:\\tmp\\photo'), false)
+  assert.equal(isImagePath('C:\\pdf.notes\\README'), false)
+  assert.equal(isImagePath('doc.md'), false)
+  assert.equal(isImagePath('drawing.svg'), false)
 })
 
 test('icons and tones follow the table and folders stay folders', () => {

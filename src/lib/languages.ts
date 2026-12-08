@@ -1,13 +1,11 @@
+import { StreamLanguage } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 import { fileType } from './fileType'
 
 const cache = new Map<string, Promise<Extension>>()
 
 function legacy(load: () => Promise<Record<string, unknown>>, name: string) {
-  return load().then(async (mod) => {
-    const { StreamLanguage } = await import('@codemirror/language')
-    return StreamLanguage.define(mod[name] as never)
-  })
+  return load().then((mod) => StreamLanguage.define(mod[name] as never))
 }
 
 function build(lang: string): Promise<Extension> | null {

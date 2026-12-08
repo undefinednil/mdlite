@@ -71,7 +71,7 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `⌃E` | Fuzzy find a file |
 | `⌃G` | Search file contents (grep) |
 | `⌃N` / `⌃P` | Move down / up in the tree, folder table, finder and recent-file menu |
-| `⌃Tab` | Cycle through the last 5 opened files; `⌃N`/`⌃P` move the highlight, Enter opens it and Esc cancels (`⌃⇧Tab` goes backwards; both are customizable) |
+| `⌃Tab` | Cycle through the last 5 opened files; `⌃N`/`⌃P` or the arrow keys move the highlight, Enter opens it and Esc cancels (`⌃⇧Tab` goes backwards; both are customizable) |
 | `j` `k` `h` `l` `g` `G` | Tree navigation: down, up, collapse, expand, top, bottom |
 | `Space` | Tree: expand or collapse the highlighted folder |
 | `⌃←` | Tree: collapse every folder, including while a filter is active |
@@ -97,6 +97,8 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `⌃+` / `⌃-` / `⌃0` | Zoom the main area (or the open PDF) in, out, or back to 100%; in a PDF, `⌃0` fits the whole page |
 | Middle-drag | Pan the main area; useful when zoomed in |
 | `Enter` | Open the highlighted row, confirm a dialog, or activate the focused button |
+| `y` / `n` | Save prompt: save / don't save |
+| `←` `→` `↑` `↓` | Move between the buttons of a dialog |
 | `Esc` | Cancel a dialog, close the finder, or close Settings |
 
 `⌘` means Command on macOS and Ctrl on Windows or Linux. `⌃` means Control on every platform. The default app shortcuts use Control; tree navigation also accepts Command on macOS. Every command takes a primary and a secondary key. Change any binding in Settings → Shortcuts.
