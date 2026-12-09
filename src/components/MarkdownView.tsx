@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { RelPath } from '../../shared/types'
 import { api, type RootApi } from '../api'
-import { enhance, closeMaximizedDiagram, renderMarkdown } from '../lib/markdown'
+import { enhance, clearJumpHighlights, closeMaximizedDiagram, JUMP_HIGHLIGHT_MS, renderMarkdown } from '../lib/markdown'
 import { relPath } from '../lib/paths'
 
 interface Props {
@@ -9,12 +9,14 @@ interface Props {
   path: RelPath
   rootApi: RootApi
   query?: string | string[]
+  onJumpDone?: () => void
   onNavigate: (path: RelPath) => void
   onSourceChange?: (next: string) => void
 }
 
-export function MarkdownView({ content, path, rootApi, query, onNavigate, onSourceChange }: Props) {
+export function MarkdownView({ content, path, rootApi, query, onJumpDone, onNavigate, onSourceChange }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const appliedQueryRef = useRef<string | string[] | undefined>(undefined)
   const html = useMemo(() => renderMarkdown(content), [content])
 
   useEffect(() => {
@@ -24,8 +26,12 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
   useEffect(() => {
     const root = ref.current
     if (!root) return
+    const appliedQuery = appliedQueryRef.current
+    appliedQueryRef.current = query
+    if (appliedQuery !== query) clearJumpHighlights(root)
     root.dataset.rendered = '0'
     let cancelled = false
+    let timer: number | undefined
     enhance(root, path, {
       source: content,
       query,
@@ -35,13 +41,20 @@ export function MarkdownView({ content, path, rootApi, query, onNavigate, onSour
       isCancelled: () => cancelled,
     })
       .then(() => {
-        if (!cancelled) root.dataset.rendered = '1'
+        if (cancelled) return
+        root.dataset.rendered = '1'
+        if (!query) return
+        timer = window.setTimeout(() => {
+          clearJumpHighlights(root)
+          onJumpDone?.()
+        }, JUMP_HIGHLIGHT_MS)
       })
       .catch((error) => console.error('[mdlite] render', error))
     return () => {
       cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [html, path, query, content, onSourceChange, rootApi])
+  }, [html, path, query, content, onSourceChange, rootApi, onJumpDone])
 
   const handleClick = (event: React.MouseEvent) => {
     const anchor = (event.target as HTMLElement).closest('a')

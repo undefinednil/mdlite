@@ -36,7 +36,8 @@ mdlite has one visual language: a light, calm, document-first desktop app. The R
 | `--accent-strong` | `#1d4ed8` | Primary hover and pressed states |
 | `--danger` | `#dc2626` | Destructive actions and errors |
 | `--mark` | `#f59e0b` | Dirty marker |
-| `--mono` | system monospace stack | Paths, code, key bindings |
+| `--mono` | system monospace stack | Paths, UI chrome, key bindings and the code-font fallback |
+| `--code-font` | unset; from the Code font setting | Code blocks in Markdown and the editor, falling back to `--mono` |
 | `--sidebar-width` | `296px` default | App sidebar; `App.tsx` overrides it from the Sidebar width setting (0 hides the sidebar) |
 | `--main-width` | `80%` default | Content width; `App.tsx` turns it into the `.main-zoom` column width. Set in Settings → Editor, 50–100%. The view's own max-width still caps it; a hidden sidebar adds its reclaimed width to that cap. Ignored by Excalidraw and by HTML view mode, which get `full` on `.main-body` and use the whole main area. |
 
@@ -48,7 +49,7 @@ Status colors use the same families already in the file: green `#15803d` / `#ecf
 - Settings page titles are 23px with a tight tracking. Markdown body is 15px with `line-height: 1.7`.
 - Metadata and helpers are 11–13px in `--fg-muted`.
 - Uppercase labels are 9.5–11px with 0.06–0.09em letter spacing.
-- Paths, code, shortcuts, and tabular values use `--mono`.
+- Paths, shortcuts and tabular values use `--mono`; code uses `--code-font`, falling back to `--mono`.
 - Radii: 4px badges, 6px buttons and inputs, 7–8px fields and pickers, 10–12px cards and dialogs, 999px chips and pills.
 - Spacing uses a small rhythm: 6, 8, 10, 12, 14, 16px. Page padding is 24–48px; settings sections leave 30px below.
 - Most text fields get a 3px `var(--accent-soft)` ring plus an accent border; compact number and date fields use an accent border only. Buttons and other controls get a 2px accent outline with a 2px offset. Do not leave a focused control without a visible cue.

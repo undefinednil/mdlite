@@ -31,6 +31,7 @@ import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from
 import { loadLanguageExtension } from '../lib/languages'
 import { editorKeyExtensions } from '../lib/editorKeys'
 import { editorTheme } from '../lib/editorTheme'
+import { jumpPosition, type JumpTarget } from '../lib/jump'
 import { relativeLineNumbers } from '../lib/relativeLineNumbers'
 import { scrollOffExtension } from '../lib/scrolloff'
 import { collapseSearchSelection, shouldCollapseSearchSelection } from '../lib/searchSelection'
@@ -46,7 +47,7 @@ const highlightStyle = HighlightStyle.define([
   { tag: tags.strong, fontWeight: '700', color: '#b45309' },
   { tag: tags.emphasis, fontStyle: 'italic', color: '#7c3aed' },
   { tag: tags.strikethrough, color: '#94a3b8', textDecoration: 'line-through' },
-  { tag: tags.monospace, color: '#0f766e' },
+  { tag: tags.monospace, color: '#0f766e', fontFamily: "var(--code-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)" },
   { tag: tags.quote, color: '#0f766e', fontStyle: 'italic' },
   { tag: tags.list, color: '#d97706' },
   { tag: tags.contentSeparator, color: '#d97706' },
@@ -129,6 +130,8 @@ interface Props {
   focusRef?: { current: (() => void) | null }
   insertRef?: { current: ((text: string) => void) | null }
   findRef?: { current: (() => void) | null }
+  jump?: JumpTarget | null
+  onJumpDone?: () => void
   onMedia?: (file: File) => Promise<string | null>
 }
 
@@ -167,6 +170,8 @@ export function Editor({
   focusRef,
   insertRef,
   findRef,
+  jump,
+  onJumpDone,
   onMedia,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -368,6 +373,19 @@ export function Editor({
       userEvent: 'input.sync',
     })
   }, [value])
+
+  useEffect(() => {
+    if (!jump) return
+    const view = viewRef.current
+    if (!view) return
+    const position = jumpPosition(view.state.sliceDoc(), jump)
+    view.dispatch({
+      selection: EditorSelection.cursor(position),
+      effects: EditorView.scrollIntoView(position, { y: 'center' }),
+      userEvent: 'select.jump',
+    })
+    onJumpDone?.()
+  }, [jump, onJumpDone])
 
   return (
     <div

@@ -5,6 +5,7 @@ import type {
   AppSettings,
   BundleFile,
   FileDoc,
+  FontInfo,
   GrepResponse,
   ImportedBundle,
   InfoResponse,
@@ -146,7 +147,7 @@ export interface Api {
   forRoot(rootId: string): RootApi
   saveText(path: AbsPath, content: string): Promise<void>
   importSettingsFile(path: AbsPath): Promise<AppSettings>
-  listFonts(): Promise<string[]>
+  listFonts(): Promise<FontInfo[]>
   openUrl(url: string): Promise<void>
   assetUrl(path: AbsPath): string
   settings(): Promise<SettingsResponse>
@@ -321,7 +322,7 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
     importSettingsFile: (path: AbsPath) =>
       call<AppSettings>('settings_import_file', { path }),
 
-    listFonts: () => call<string[]>('list_fonts'),
+    listFonts: () => call<FontInfo[]>('list_fonts'),
 
     openUrl: (url: string) => call<void>('open_url', { url }),
 

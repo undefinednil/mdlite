@@ -655,7 +655,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
 
     importSettingsFile: async () => clone(settings),
 
-    listFonts: async () => ['Georgia', 'Inter', 'Menlo'],
+    listFonts: async () => [
+      { family: 'Georgia', monospaced: false },
+      { family: 'Inter', monospaced: false },
+      { family: 'Menlo', monospaced: true },
+    ],
 
     openUrl: async (url: string) => {
       openedUrls.push(url)

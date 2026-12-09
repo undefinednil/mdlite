@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
-import type { AbsPath, AppSettings, RootEntry, VimRemap } from '../../shared/types'
+import type { AbsPath, AppSettings, FontInfo, RootEntry, VimRemap } from '../../shared/types'
 import { api } from '../api'
 import { askConfirm, isDialogOpen } from '../lib/dialogs'
 import { LOCALES, t } from '../lib/i18n'
-import { clampTextSize } from '../lib/textFont'
+import { clampTextSize, monospaceFontNames } from '../lib/textFont'
 import {
   SHORTCUT_BY_ID,
   SHORTCUT_COMMANDS,
@@ -131,7 +131,7 @@ export function SettingsView({
   const [recording, setRecording] = useState<{ id: string; slot: number } | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [version, setVersion] = useState('')
-  const [fonts, setFonts] = useState<string[]>([])
+  const [fonts, setFonts] = useState<FontInfo[]>([])
   const [fileBusy, setFileBusy] = useState(false)
   const closeRef = useRef<HTMLButtonElement>(null)
   const navRef = useRef<HTMLElement>(null)
@@ -149,6 +149,9 @@ export function SettingsView({
       cancelled = true
     }
   }, [tab, fonts.length])
+
+  const fontFamilies = fonts.map((font) => font.family)
+  const monoFamilies = useMemo(() => monospaceFontNames(fonts), [fonts])
 
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -519,10 +522,36 @@ export function SettingsView({
                   }
                 >
                   <option value="">{t('Default')}</option>
-                  {(draft.fontFamily ?? '') && !fonts.includes(draft.fontFamily) ? (
+                  {(draft.fontFamily ?? '') && !fontFamilies.includes(draft.fontFamily) ? (
                     <option value={draft.fontFamily}>{draft.fontFamily}</option>
                   ) : null}
-                  {fonts.map((font) => (
+                  {fontFamilies.map((font) => (
+                    <option key={font} value={font}>
+                      {font}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Code font')}</div>
+                  <p className="setting-help">
+                    {t('Used by code blocks in the reading view and the editor. Only monospace fonts installed on this machine are listed.')}
+                  </p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Code font')}
+                  value={draft.codeFontFamily ?? ''}
+                  onChange={(event) =>
+                    update((current) => ({ ...current, codeFontFamily: event.target.value }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {(draft.codeFontFamily ?? '') && !monoFamilies.includes(draft.codeFontFamily) ? (
+                    <option value={draft.codeFontFamily}>{draft.codeFontFamily}</option>
+                  ) : null}
+                  {monoFamilies.map((font) => (
                     <option key={font} value={font}>
                       {font}
                     </option>

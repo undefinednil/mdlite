@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clampTextSize, fontFamilyValue, MAX_TEXT_SIZE, MIN_TEXT_SIZE } from './textFont'
+import { clampTextSize, fontFamilyValue, MAX_TEXT_SIZE, MIN_TEXT_SIZE, monospaceFontNames } from './textFont'
 
 test('a font family is quoted and its quotes and slashes escaped', () => {
   assert.equal(fontFamilyValue('  Inter  '), '"Inter"')
@@ -17,4 +17,15 @@ test('a text size is rounded and clamped, and zero keeps the view default', () =
   assert.equal(clampTextSize(MIN_TEXT_SIZE - 1), MIN_TEXT_SIZE)
   assert.equal(clampTextSize(MAX_TEXT_SIZE + 1), MAX_TEXT_SIZE)
   assert.equal(clampTextSize(15.6), 16)
+})
+
+test('the monospace list keeps order and drops proportional families', () => {
+  const fonts = [
+    { family: 'Georgia', monospaced: false },
+    { family: 'Menlo', monospaced: true },
+    { family: 'Inter', monospaced: false },
+    { family: 'JetBrains Mono', monospaced: true },
+  ]
+  assert.deepEqual(monospaceFontNames(fonts), ['Menlo', 'JetBrains Mono'])
+  assert.deepEqual(monospaceFontNames([]), [])
 })

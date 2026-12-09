@@ -60,7 +60,7 @@ One or more root folders can be active at a time. The sidebar shows a root row f
 
 ## Settings
 
-The gear button opens Settings for the interface language, the reading and editor font, root folders, editor options, shortcuts, and importing or exporting your settings as JSON. [Features](docs/features.md#settings) covers each option and its default.
+The gear button opens Settings for the interface language, the reading and editor fonts, root folders, editor options, shortcuts, and importing or exporting your settings as JSON. [Features](docs/features.md#settings) covers each option and its default.
 
 ## Keyboard
 

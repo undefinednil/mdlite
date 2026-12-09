@@ -31,7 +31,11 @@ export const editorTheme = EditorView.theme(
     },
     '.cm-activeLine': { backgroundColor: '#2563eb0a' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#2563eb' },
-    '.cm-code-block-line': { position: 'relative' },
+    '.cm-code-block-line': {
+      position: 'relative',
+      fontFamily:
+        "var(--code-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
+    },
     '.cm-code-block-line::before': {
       content: '""',
       position: 'absolute',

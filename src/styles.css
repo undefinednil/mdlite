@@ -1786,7 +1786,7 @@ button {
   border-radius: 4px;
   padding: 0.12em 0.36em;
   font-size: 0.88em;
-  font-family: var(--mono);
+  font-family: var(--code-font, var(--mono));
 }
 
 .markdown pre {

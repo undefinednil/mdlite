@@ -539,7 +539,7 @@ fn settings_import_file(path: String) -> ApiResult<AppSettings> {
 }
 
 #[tauri::command(async)]
-fn list_fonts() -> Vec<String> {
+fn list_fonts() -> Vec<fonts::FontInfo> {
     fonts::system_fonts()
 }
 

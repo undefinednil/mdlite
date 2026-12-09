@@ -77,6 +77,12 @@ export interface VimRemap {
   rhs: string
 }
 
+/** An installed font family and whether any of its faces is fixed-pitch. */
+export interface FontInfo {
+  family: string
+  monospaced: boolean
+}
+
 export interface AppSettings {
   vimEnabled: boolean
   vimLeader: string
@@ -103,6 +109,7 @@ export interface AppSettings {
   pdfThumbnails: boolean
   language: Locale
   fontFamily: string
+  codeFontFamily: string
   fontSize: number
   tabsEnabled: boolean
   tabLimit: boolean

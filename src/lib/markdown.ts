@@ -81,8 +81,10 @@ function rewriteResources(
   for (const img of Array.from(root.querySelectorAll('img'))) {
     const src = img.getAttribute('src')
     if (!src) continue
-    img.dataset.rawSrc = src
-    const resolved = resolveRelative(filePath, src)
+    // Keep the note-relative source across re-runs; only the resolved src may change.
+    const raw = img.dataset.rawSrc ?? src
+    img.dataset.rawSrc = raw
+    const resolved = resolveRelative(filePath, raw)
     if (resolved) img.setAttribute('src', rawUrl ? rawUrl(resolved) : resolved)
   }
 
@@ -447,6 +449,7 @@ function applyHighlight(root: HTMLElement, query: string): boolean {
     while (index !== -1) {
       if (index > cursor) fragment.append(value.slice(cursor, index))
       const mark = document.createElement('mark')
+      mark.className = 'jump-hit'
       mark.textContent = value.slice(index, index + needle.length)
       fragment.append(mark)
       cursor = index + needle.length
@@ -456,7 +459,7 @@ function applyHighlight(root: HTMLElement, query: string): boolean {
     node.replaceWith(fragment)
   }
 
-  const first = root.querySelector('mark')
+  const first = root.querySelector('mark.jump-hit')
   if (first) first.scrollIntoView({ block: 'center' })
   return nodes.length > 0
 }
@@ -466,6 +469,17 @@ function highlightText(root: HTMLElement, queries: string | string[]) {
   for (const query of list) {
     if (applyHighlight(root, query)) return
   }
+}
+
+/** How long a content-search jump highlight stays before it is removed. */
+export const JUMP_HIGHLIGHT_MS = 2000
+
+/** Removes the transient jump highlights without touching note or find marks. */
+export function clearJumpHighlights(root: HTMLElement) {
+  const marks = Array.from(root.querySelectorAll<HTMLElement>('mark.jump-hit'))
+  if (!marks.length) return
+  for (const mark of marks) mark.replaceWith(document.createTextNode(mark.textContent ?? ''))
+  root.normalize()
 }
 
 function escapeRegExp(value: string): string {
@@ -490,6 +504,7 @@ function attachImageResize(root: HTMLElement, source: string, onSourceChange?: (
   for (const img of Array.from(root.querySelectorAll('img'))) {
     const original = img.dataset.rawSrc
     if (!original) continue
+    if (img.closest('.img-resize')) continue
 
     const wrapper = document.createElement('span')
     wrapper.className = 'img-resize'
@@ -656,5 +671,5 @@ export async function enhance(root: HTMLElement, filePath: RelPath, options: Enh
   if (isCancelled()) return
   await renderMermaid(root, isCancelled)
   if (isCancelled()) return
-  if (options.query) highlightText(root, options.query)
+  if (options.query && !isCancelled()) highlightText(root, options.query)
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { rankFuzzy } from '../../shared/fuzzy'
 import type { GrepFile, RelPath, RootEntry, RootedPath } from '../../shared/types'
 import { api } from '../api'
+import type { JumpTarget } from '../lib/jump'
 import { interleaveGroups } from '../lib/palette'
 import { highlightSegments, rootedPath } from '../lib/paths'
 import { rowClassName, rowLeading, rowMoveIndex, rowView } from '../lib/row'
@@ -21,7 +22,7 @@ interface Props {
   mode: PaletteMode
   roots: PaletteRoot[]
   onClose: () => void
-  onOpenFile: (target: RootedPath, jump?: { text: string; query: string }) => void
+  onOpenFile: (target: RootedPath, jump?: JumpTarget) => void
 }
 
 type Entry =
@@ -221,7 +222,13 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
       onOpenFile(target)
       return
     }
-    onOpenFile(target, { text: entry.text.trim(), query: query.trim() })
+    onOpenFile(target, {
+      rootId: entry.rootId,
+      path: entry.path,
+      line: entry.line,
+      text: entry.text.trim(),
+      query: query.trim(),
+    })
   }
 
   const onKeyDown = (event: React.KeyboardEvent) => {

@@ -374,9 +374,76 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     const palette = await waitFor<HTMLElement>('.palette')
     const input = palette.querySelector<HTMLInputElement>('.palette-input')
     if (!input?.placeholder.includes('Search')) throw new Error('content palette did not open')
-    press(input, 'Escape')
+    setInput(input, 'line 42')
+    await waitFor('.palette-match', 5000)
+    const group = [...palette.querySelectorAll<HTMLElement>('.palette-file')].find((element) =>
+      element.textContent?.includes('long.md'),
+    )
+    const row = group?.nextElementSibling as HTMLElement | null | undefined
+    if (!row) throw new Error('no search result row for long.md')
+    row.click()
+    await waitFor('.markdown[data-path="long.md"] mark.jump-hit', 5000)
+    await waitGone('.markdown mark.jump-hit', 6000)
+    const view = document.querySelector<HTMLElement>('.markdown[data-path="long.md"]')
+    if (!view?.textContent?.includes('line 42')) throw new Error('the jump lost the match text')
+
+    const content = await ensureEditMode()
+    const editorScroller = document.querySelector<HTMLElement>('.cm-scroller')
+    if (!editorScroller) throw new Error('editor scroller is not rendered')
+    editorScroller.scrollTop = 0
+    press(content, 'g', { ctrlKey: true })
+    const inEditor = await waitFor<HTMLElement>('.palette')
+    const editorInput = inEditor.querySelector<HTMLInputElement>('.palette-input')
+    if (!editorInput?.placeholder.includes('Search')) {
+      throw new Error('content palette did not open in edit mode')
+    }
+    setInput(editorInput, 'line 200')
+    await waitFor('.palette-match', 5000)
+    const editorGroup = [...inEditor.querySelectorAll<HTMLElement>('.palette-file')].find((element) =>
+      element.textContent?.includes('long.md'),
+    )
+    const editorRow = editorGroup?.nextElementSibling as HTMLElement | null | undefined
+    if (!editorRow) throw new Error('no editor search result row for long.md')
+    editorRow.click()
+    for (let index = 0; index < 60; index += 1) {
+      if (editorScroller.scrollTop > 500) break
+      if (index === 59) {
+        throw new Error(`the editor did not jump to the match (scrollTop ${Math.round(editorScroller.scrollTop)})`)
+      }
+      await wait(50)
+    }
     await waitGone('.palette')
-    return 'content palette'
+
+    // A file that is not open yet must land in view in the editor; the
+    // remembered-scroll restore must not pull the view back to the top.
+    press(document.querySelector('.cm-content') ?? document.body, 'g', { ctrlKey: true })
+    const codePalette = await waitFor<HTMLElement>('.palette')
+    const codeInput = codePalette.querySelector<HTMLInputElement>('.palette-input')
+    if (!codeInput) throw new Error('content palette input is missing')
+    setInput(codeInput, 'code line 200')
+    await waitFor('.palette-match', 5000)
+    const codeGroup = [...codePalette.querySelectorAll<HTMLElement>('.palette-file')].find((element) =>
+      element.textContent?.includes('code.txt'),
+    )
+    const codeRow = codeGroup?.nextElementSibling as HTMLElement | null | undefined
+    if (!codeRow) throw new Error('no search result row for code.txt')
+    codeRow.click()
+    let codeScroll = -1
+    for (let index = 0; index < 80; index += 1) {
+      codeScroll = document.querySelector<HTMLElement>('.cm-scroller')?.scrollTop ?? -1
+      if (codeScroll > 500) break
+      if (index === 79) {
+        throw new Error(`code.txt did not scroll to the match (scrollTop ${Math.round(codeScroll)})`)
+      }
+      await wait(50)
+    }
+    await waitGone('.palette')
+
+    // Leave the suite on the Markdown note in edit mode, the state the
+    // following checks start from.
+    await openFile('long.md')
+    await ensureEditMode()
+    return 'content palette, view highlight, editor line jump on a fresh file, highlight clear'
   })
 
   await record('app.find', async () => {
@@ -2407,12 +2474,14 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       showLineNumbers: false,
       fontSize: 14,
       fontFamily: 'Georgia',
+      codeFontFamily: 'Menlo',
     })
     await rootApi.save(probe, text, 0, 0, contentHash(text), true)
     const imported = await api.importSettingsFile(rootApi.absolutePath(probe))
     if (imported.language !== 'ja') throw new Error(`language became ${imported.language}`)
     if (imported.fontSize !== 14) throw new Error(`font size became ${imported.fontSize}`)
     if (imported.fontFamily !== 'Georgia') throw new Error('font family did not survive')
+    if (imported.codeFontFamily !== 'Menlo') throw new Error('code font family did not survive')
     if (imported.showLineNumbers) throw new Error('show line numbers did not survive')
     return 'settings import read and validated a JSON file'
   })

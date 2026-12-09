@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { appShortcutAllowed, type AppShortcutContext } from './keyboard'
+import {
+  appShortcutAllowed,
+  CANVAS_APP_COMMANDS,
+  EDITOR_APP_COMMANDS,
+  FIELD_APP_COMMANDS,
+  MODAL_APP_COMMANDS,
+  PAGE_ONLY_APP_COMMANDS,
+  SETTINGS_APP_COMMANDS,
+  type AppShortcutContext,
+} from './keyboard'
+import { SHORTCUT_COMMANDS } from './shortcuts'
 
 function event(init: Record<string, unknown> = {}) {
   return {
@@ -32,16 +42,50 @@ const base: AppShortcutContext = {
   mac: false,
   paletteOpen: false,
   settingsOpen: false,
-  trashOpen: false,
   cycleOpen: false,
-  save: false,
-  findFile: false,
-  find: false,
-  closeFile: false,
-  toggle: false,
-  focusTree: false,
-  focusMain: false,
+  commands: [],
 }
+
+const appCommand = (id: string) => ({ ...base, commands: [id] })
+const editorCommand = (id: string) => ({ ...appCommand(id), target: editor })
+const fieldCommand = (id: string) => ({ ...appCommand(id), target: input })
+const canvasCommand = (id: string) => ({ ...appCommand(id), target: canvas })
+
+test('every app command is classified on a gated surface', () => {
+  const surfaces = [
+    FIELD_APP_COMMANDS,
+    EDITOR_APP_COMMANDS,
+    CANVAS_APP_COMMANDS,
+    SETTINGS_APP_COMMANDS,
+    MODAL_APP_COMMANDS,
+    PAGE_ONLY_APP_COMMANDS,
+  ]
+  for (const command of SHORTCUT_COMMANDS) {
+    if (command.scope !== 'app') continue
+    assert.ok(
+      surfaces.some((surface) => surface.has(command.id)),
+      `${command.id} is missing from the app shortcut surface tables`,
+    )
+  }
+})
+
+test('the surface tables only name real app commands', () => {
+  const catalogue = new Set(
+    SHORTCUT_COMMANDS.filter((command) => command.scope === 'app').map((command) => command.id),
+  )
+  for (const surface of [
+    FIELD_APP_COMMANDS,
+    EDITOR_APP_COMMANDS,
+    CANVAS_APP_COMMANDS,
+    SETTINGS_APP_COMMANDS,
+    MODAL_APP_COMMANDS,
+    PAGE_ONLY_APP_COMMANDS,
+  ]) {
+    for (const id of surface) {
+      assert.ok(catalogue.has(id), `${id} is not an app command`)
+    }
+  }
+})
 
 test('app shortcuts run for plain modifier key presses', () => {
   assert.equal(appShortcutAllowed(event({ key: 'e', ctrlKey: true }), base), true)
@@ -57,116 +101,53 @@ test('app shortcuts ignore composition and key repeat', () => {
 })
 
 test('text fields keep their native keys except save', () => {
-  assert.equal(appShortcutAllowed(event({ key: 'e', ctrlKey: true }), { ...base, target: input }), false)
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), { ...base, target: input, save: false }),
+    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), fieldCommand('app.findFile')),
     false,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 's', ctrlKey: true }), { ...base, target: input, save: true }),
+    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), fieldCommand('app.closeFile')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 's', ctrlKey: true }), fieldCommand('app.save')),
     true,
   )
 })
 
-test('the editor keeps navigation keys but allows save and toggle', () => {
+test('the editor keeps navigation keys but allows save, paste-safe toggle and dialogs', () => {
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), { ...base, target: editor }),
+    appShortcutAllowed(event({ key: 'b', ctrlKey: true }), editorCommand('app.toggleSidebar')),
     false,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 's', ctrlKey: true }), { ...base, target: editor, save: true }),
+    appShortcutAllowed(event({ key: 's', ctrlKey: true }), editorCommand('app.save')),
     true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true, shiftKey: true }), {
-      ...base,
-      target: editor,
-      toggle: true,
-    }),
+    appShortcutAllowed(
+      event({ key: 'e', ctrlKey: true, shiftKey: true }),
+      editorCommand('app.toggleEdit'),
+    ),
     true,
   )
 })
 
-test('find file opens from the editor', () => {
+test('find file, search content, find and close open from the editor', () => {
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      findFile: true,
-    }),
+    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), editorCommand('app.findFile')),
     true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      findFile: false,
-    }),
-    false,
-  )
-})
-
-test('find in note opens from the editor', () => {
-  assert.equal(
-    appShortcutAllowed(event({ key: 'f', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      find: true,
-    }),
+    appShortcutAllowed(event({ key: 'g', ctrlKey: true }), editorCommand('app.searchContent')),
     true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 'f', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      find: false,
-    }),
-    false,
-  )
-})
-
-test('close file opens from the editor and the canvas', () => {
-  assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      closeFile: true,
-    }),
+    appShortcutAllowed(event({ key: 'f', ctrlKey: true }), editorCommand('app.find')),
     true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      target: canvas,
-      closeFile: true,
-    }),
-    true,
-  )
-  assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      closeFile: false,
-    }),
-    false,
-  )
-})
-
-test('focus shortcuts escape the editor and canvas', () => {
-  assert.equal(
-    appShortcutAllowed(event({ key: 'h', ctrlKey: true }), {
-      ...base,
-      target: editor,
-      focusTree: true,
-    }),
-    true,
-  )
-  assert.equal(
-    appShortcutAllowed(event({ key: 'l', ctrlKey: true }), {
-      ...base,
-      target: canvas,
-      focusMain: true,
-    }),
+    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), editorCommand('app.closeFile')),
     true,
   )
 })
@@ -174,75 +155,111 @@ test('focus shortcuts escape the editor and canvas', () => {
 test('plain paste is not replaced by the editor toggle on non-mac platforms', () => {
   assert.equal(
     appShortcutAllowed(event({ key: 'v', ctrlKey: true, shiftKey: true }), {
-      ...base,
-      target: editor,
-      toggle: true,
+      ...editorCommand('app.toggleEdit'),
     }),
     false,
   )
   assert.equal(
     appShortcutAllowed(event({ key: 'v', ctrlKey: true, shiftKey: true }), {
-      ...base,
-      target: editor,
-      toggle: true,
+      ...editorCommand('app.toggleEdit'),
       mac: true,
     }),
     true,
   )
 })
 
-test('the Excalidraw canvas keeps its own shortcuts except save', () => {
+test('focus shortcuts escape the editor and canvas', () => {
   assert.equal(
-    appShortcutAllowed(event({ key: 'e', ctrlKey: true, shiftKey: true }), {
-      ...base,
-      target: canvas,
-      toggle: true,
-    }),
-    false,
+    appShortcutAllowed(event({ key: 'h', ctrlKey: true }), editorCommand('app.focusTree')),
+    true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 's', ctrlKey: true }), { ...base, target: canvas, save: true }),
+    appShortcutAllowed(event({ key: 'l', ctrlKey: true }), canvasCommand('app.focusMain')),
     true,
   )
 })
 
-test('modal surfaces suppress app navigation shortcuts except save', () => {
-  for (const open of ['paletteOpen', 'settingsOpen', 'cycleOpen'] as const) {
+test('the Excalidraw canvas keeps its own shortcuts except save, close and focus', () => {
+  assert.equal(
+    appShortcutAllowed(
+      event({ key: 'e', ctrlKey: true, shiftKey: true }),
+      canvasCommand('app.toggleEdit'),
+    ),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), canvasCommand('app.findFile')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'g', ctrlKey: true }), canvasCommand('app.searchContent')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 's', ctrlKey: true }), canvasCommand('app.save')),
+    true,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), canvasCommand('app.closeFile')),
+    true,
+  )
+})
+
+test('settings keeps close and save; the palette and recent menu keep only save', () => {
+  assert.equal(
+    appShortcutAllowed(event({ key: 'f', ctrlKey: true }), {
+      ...appCommand('app.find'),
+      settingsOpen: true,
+    }),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
+      ...appCommand('app.closeFile'),
+      settingsOpen: true,
+    }),
+    true,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 's', ctrlKey: true }), {
+      ...appCommand('app.save'),
+      settingsOpen: true,
+    }),
+    true,
+  )
+  for (const open of ['paletteOpen', 'cycleOpen'] as const) {
     assert.equal(
-      appShortcutAllowed(event({ key: 'e', ctrlKey: true }), { ...base, [open]: true }),
+      appShortcutAllowed(event({ key: 'e', ctrlKey: true }), {
+        ...appCommand('app.findFile'),
+        [open]: true,
+      }),
+      false,
+    )
+    assert.equal(
+      appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
+        ...appCommand('app.closeFile'),
+        [open]: true,
+      }),
       false,
     )
     assert.equal(
       appShortcutAllowed(event({ key: 's', ctrlKey: true }), {
-        ...base,
+        ...appCommand('app.save'),
         [open]: true,
-        save: true,
       }),
       true,
     )
   }
+})
+
+test('the trash page keeps its page shortcuts', () => {
+  // TrashView has no text fields, so the plain-page fall-through covers it.
   assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      settingsOpen: true,
-      closeFile: true,
-    }),
+    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), appCommand('app.closeFile')),
     true,
   )
   assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      trashOpen: true,
-      closeFile: true,
-    }),
+    appShortcutAllowed(event({ key: 'e', ctrlKey: true }), appCommand('app.findFile')),
     true,
-  )
-  assert.equal(
-    appShortcutAllowed(event({ key: 'w', ctrlKey: true }), {
-      ...base,
-      paletteOpen: true,
-      closeFile: true,
-    }),
-    false,
   )
 })

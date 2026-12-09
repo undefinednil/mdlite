@@ -19,7 +19,9 @@
         "minHeight": 600,
         "titleBarStyle": "Visible",
         "resizable": true,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "generalAutofillEnabled": false,
+        "browserAcceleratorKeys": false
       }
     ],
     "security": {

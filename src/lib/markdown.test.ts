@@ -8,6 +8,7 @@ const globals: Record<string, unknown> = {
   window,
   document: window.document,
   Node: window.Node,
+  NodeFilter: window.NodeFilter,
   Element: window.Element,
   HTMLElement: window.HTMLElement,
   localStorage: window.localStorage,
@@ -16,9 +17,17 @@ for (const [key, value] of Object.entries(globals)) {
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
 }
 
-const { attachDiagramPan, attachMermaidZoom, canStartDiagramPan, diagramPanScroll, enhance, renderMarkdown } =
+// jsdom has no scrollIntoView; the jump highlight scrolls its first mark into view.
+Object.defineProperty(window.Element.prototype, 'scrollIntoView', {
+  configurable: true,
+  writable: true,
+  value: () => {},
+})
+
+const { attachDiagramPan, attachMermaidZoom, canStartDiagramPan, clearJumpHighlights, diagramPanScroll, enhance, renderMarkdown } =
   await import('./markdown')
 const { relPath } = await import('./paths')
+const { markFindHits } = await import('./findInView')
 const { readStored } = await import('./localStore')
 const { removeTableWidths, writeTableWidths } = await import('./tableStore')
 
@@ -60,6 +69,63 @@ test('external links open outside the app and note links keep the in-app path', 
   assert.equal(note.dataset.mdUrl, undefined)
   assert.equal(part.dataset.mdPath, undefined)
   assert.equal(part.dataset.mdUrl, undefined)
+})
+
+test('a content-search jump marks its matches and a clear restores the text', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('alpha beta alpha')
+  await enhance(root, relPath('notes/current.md'), { query: 'alpha' })
+  assert.equal(root.querySelectorAll('mark.jump-hit').length, 2)
+  clearJumpHighlights(root)
+  assert.equal(root.querySelectorAll('mark.jump-hit').length, 0)
+  assert.equal(root.textContent?.trim(), 'alpha beta alpha')
+})
+
+test('re-running the jump highlight does not nest marks', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('alpha beta alpha')
+  await enhance(root, relPath('notes/current.md'), { query: 'alpha' })
+  await enhance(root, relPath('notes/current.md'), { query: 'alpha' })
+  assert.equal(root.querySelectorAll('mark.jump-hit').length, 2)
+  assert.equal(root.querySelectorAll('mark.jump-hit mark').length, 0)
+})
+
+test('clearing jump marks leaves find marks and note marks alone', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('alpha beta <mark>alpha</mark>')
+  await enhance(root, relPath('notes/current.md'), { query: 'alpha' })
+  markFindHits(root, 'beta')
+  clearJumpHighlights(root)
+  assert.equal(root.querySelectorAll('mark.jump-hit').length, 0)
+  assert.equal(root.querySelectorAll('mark.find-hit').length, 1)
+  assert.ok(root.querySelector('mark:not(.find-hit)'), 'a note mark stays')
+  assert.equal(root.textContent?.trim(), 'alpha beta alpha')
+})
+
+test('a cancelled render paints no jump marks', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('alpha beta')
+  await enhance(root, relPath('notes/current.md'), { query: 'alpha', isCancelled: () => true })
+  assert.equal(root.querySelectorAll('mark.jump-hit').length, 0)
+})
+
+test('re-running enhance keeps one image wrapper and the note-relative source', async () => {
+  const source = '![shot](pic.png)'
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown(source)
+  const options = {
+    source,
+    rootId: ROOT,
+    rawUrl: (path: string) => `asset://${path}`,
+    onSourceChange: () => {},
+  }
+  await enhance(root, relPath('notes/current.md'), options)
+  await enhance(root, relPath('notes/current.md'), options)
+  assert.equal(root.querySelectorAll('.img-resize').length, 1)
+  assert.equal(root.querySelectorAll('.img-handle').length, 1)
+  const img = root.querySelector('img') as HTMLImageElement
+  assert.equal(img.dataset.rawSrc, 'pic.png')
+  assert.equal(img.getAttribute('src'), 'asset://notes/pic.png')
 })
 
 test('a mermaid diagram zooms in, out and back to 100%', () => {

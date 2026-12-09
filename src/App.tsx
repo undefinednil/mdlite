@@ -37,9 +37,10 @@ import { searchableRoots } from './lib/searchRoots'
 import { adoptRoots, moveRootData, removeRootData, sweepRoot } from './lib/localStore'
 import { collectBundleData, restoreBundleData } from './lib/bundleData'
 import { editorSettingsFromApp } from './lib/vimConfig'
-import { isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
+import { SHORTCUT_COMMANDS, isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
 import { appShortcutAllowed } from './lib/keyboard'
 import { isClearInputKey, isTextControl } from './lib/inputKeys'
+import { jumpAppliesToDoc, type JumpTarget } from './lib/jump'
 import { createSmoothScroller, halfPageDelta, scrollRatio, scrollTopAtRatio } from './lib/scroll'
 import { cycleKeyAction, cycleNavAction } from './lib/cycle'
 import { droppedFileAction } from './lib/drop'
@@ -123,11 +124,6 @@ const sessionDialogs: SessionDialogs = {
     const target = await save({ defaultPath: defaultName })
     return typeof target === 'string' ? target : null
   },
-}
-
-interface JumpTarget {
-  text: string
-  query: string
 }
 
 interface OpenTab {
@@ -286,7 +282,8 @@ export default function App() {
   const activePath = folderView ? selected?.path ?? null : scratch ? scratch.name : doc?.path ?? null
   const activeType = activePath ? fileType(activePath) : null
   const kind = activeType?.kind ?? null
-  const docApi = doc ? api.forRoot(doc.rootId || focusedRootId) : null
+  const docRootId = doc ? doc.rootId || focusedRootId : null
+  const docApi = useMemo(() => (docRootId ? api.forRoot(docRootId) : null), [docRootId])
   const penEnabled = penAvailable({
     hasDocument: doc !== null && !folderView,
     mode,
@@ -294,6 +291,19 @@ export default function App() {
     showSettings,
     showTrash,
   })
+
+  const activeJump = useMemo(
+    () => (jumpAppliesToDoc(jump, doc) ? jump : null),
+    [jump, doc],
+  )
+
+  const jumpQuery = useMemo(
+    () => (activeJump ? [activeJump.text, activeJump.query].filter(Boolean) : undefined),
+    [activeJump],
+  )
+
+  const jumpRef = useRef<JumpTarget | null>(null)
+  jumpRef.current = jump
 
   const saveChainRef = useRef<Promise<void>>(Promise.resolve())
   const settingsRef = useRef(settings)
@@ -562,6 +572,9 @@ export default function App() {
 
   useEffect(() => {
     if (status !== 'ready' || !doc) return
+    // A content-search jump owns the scroll for this open; the remembered
+    // ratio would pull the view back before the jump can land.
+    if (jumpAppliesToDoc(jumpRef.current, doc)) return
     applyScrollRatio(scrollRatios.current.get(rootedKey({ rootId: doc.rootId, path: doc.path })) ?? 0)
   }, [status, doc?.path, doc?.rootId, applyScrollRatio])
 
@@ -769,8 +782,8 @@ export default function App() {
         setShowTrash(false)
         setFolderView(false)
         folderViewRef.current = false
-        setJump(jumpTarget ?? null)
         activateTabById(existing.id)
+        setJump(jumpTarget ?? null)
         requestAnimationFrame(() => {
           const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
           if (pdf) {
@@ -1439,6 +1452,7 @@ export default function App() {
   }, [cancelScrollRestore])
 
   const closePalette = useCallback(() => setPalette(null), [])
+  const clearJump = useCallback(() => setJump(null), [])
 
   const openRecentFiles = useCallback(() => {
     const items = recentsRef.current.filter((item) => activeRootIdsRef.current.includes(item.rootId))
@@ -1575,15 +1589,11 @@ export default function App() {
           mac: isMacPlatform(),
           paletteOpen: Boolean(palette),
           settingsOpen: showSettings,
-          trashOpen: showTrash,
           cycleOpen: Boolean(cycle),
-          save: matchesCommand(settings.shortcuts, 'app.save', event),
-          findFile: matchesCommand(settings.shortcuts, 'app.findFile', event),
-          find: matchesCommand(settings.shortcuts, 'app.find', event),
-          closeFile: matchesCommand(settings.shortcuts, 'app.closeFile', event),
-          toggle: matchesCommand(settings.shortcuts, 'app.toggleEdit', event),
-          focusTree: matchesCommand(settings.shortcuts, 'app.focusTree', event),
-          focusMain: matchesCommand(settings.shortcuts, 'app.focusMain', event),
+          commands: SHORTCUT_COMMANDS.filter(
+            (command) =>
+              command.scope === 'app' && matchesCommand(settings.shortcuts, command.id, event),
+          ).map((command) => command.id),
         })
       ) {
         return
@@ -2689,6 +2699,8 @@ export default function App() {
           focusRef={mainFocusRef}
           insertRef={insertTextRef}
           findRef={editorFindRef}
+          jump={activeJump}
+          onJumpDone={clearJump}
           onMedia={insertMedia}
           onChange={session.setDraft}
           onSave={() => void save()}
@@ -2721,7 +2733,8 @@ export default function App() {
           content={draft}
           path={doc.path}
           rootApi={docApi!}
-          query={jump ? [jump.text, jump.query].filter(Boolean) : undefined}
+          query={jumpQuery}
+          onJumpDone={clearJump}
           onNavigate={(path) => void selectFile(rootedPath(doc.rootId, path))}
           onSourceChange={session.setDraft}
         />
@@ -2754,6 +2767,7 @@ export default function App() {
     paneWidth > 0 ? { paddingLeft: layout.padding, paddingRight: layout.padding } : {}
 
   const textFont = fontFamilyValue(settings.fontFamily ?? '')
+  const codeFont = fontFamilyValue(settings.codeFontFamily ?? '')
   const textSize = clampTextSize(settings.fontSize ?? 0)
   setLocale(settings.language)
 
@@ -2766,6 +2780,7 @@ export default function App() {
           '--sidebar-width': `${sidebarWidth}px`,
           '--diagram-max-height': `${settings.diagramMaxHeight ?? 80}vh`,
           ...(textFont ? { '--text-font': textFont } : {}),
+          ...(codeFont ? { '--code-font': codeFont } : {}),
           ...(textSize ? { '--text-size': `${textSize}px` } : {}),
         } as CSSProperties
       }

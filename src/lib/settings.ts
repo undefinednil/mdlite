@@ -26,6 +26,7 @@ export const defaultAppSettings: AppSettings = {
   pdfThumbnails: true,
   language: 'en',
   fontFamily: '',
+  codeFontFamily: '',
   fontSize: 0,
   tabsEnabled: true,
   tabLimit: false,

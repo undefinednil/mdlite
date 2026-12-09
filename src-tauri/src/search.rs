@@ -55,6 +55,12 @@ fn clamp(text: &str) -> String {
     }
 }
 
+/// Turns an `rg` JSON path into the app's root-relative form: forward slashes
+/// with no leading `./` or `.\`.
+fn normalize_rg_path(raw: &str) -> String {
+    raw.replace('\\', "/").trim_start_matches("./").to_string()
+}
+
 pub fn grep(
     root: &Path,
     query: &str,
@@ -117,11 +123,21 @@ fn grep_with_rg(
     args.push(query.to_string());
     args.push(".".into());
 
-    let mut child = Command::new("rg")
+    let mut command = Command::new("rg");
+    command
         .args(&args)
         .current_dir(root)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A bare spawn flashes a console window on Windows; the finder greps on
+        // every keystroke, so the window would flicker once per key press.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| ApiError::new("rg", error.to_string()))?;
 
@@ -146,12 +162,11 @@ fn grep_with_rg(
             Some(data) => data,
             None => continue,
         };
-        let raw_path = data
-            .pointer("/path/text")
-            .and_then(|path| path.as_str())
-            .unwrap_or_default()
-            .trim_start_matches("./")
-            .to_string();
+        let raw_path = normalize_rg_path(
+            data.pointer("/path/text")
+                .and_then(|path| path.as_str())
+                .unwrap_or_default(),
+        );
         if raw_path.is_empty() || raw_path.starts_with("..") {
             continue;
         }
@@ -303,6 +318,15 @@ fn grep_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_rg_paths_the_way_the_app_names_them() {
+        assert_eq!(normalize_rg_path("long.md"), "long.md");
+        assert_eq!(normalize_rg_path("./long.md"), "long.md");
+        assert_eq!(normalize_rg_path(".\\long.md"), "long.md");
+        assert_eq!(normalize_rg_path("./sub/note.md"), "sub/note.md");
+        assert_eq!(normalize_rg_path(".\\sub\\note.md"), "sub/note.md");
+    }
 
     #[test]
     fn finds_matches_with_fallback() {

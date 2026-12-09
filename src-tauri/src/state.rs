@@ -565,6 +565,8 @@ mod tests {
         assert_eq!(config.settings.line_numbers, "absolute");
         assert!(config.settings.show_line_numbers);
         assert_eq!(config.settings.language, "en");
+        assert_eq!(config.settings.font_family, "");
+        assert_eq!(config.settings.code_font_family, "");
         assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
         assert!(config.settings.shortcuts.is_empty());
@@ -591,6 +593,7 @@ mod tests {
         assert!(config.settings.show_line_numbers);
         assert_eq!(config.settings.language, "en");
         assert_eq!(config.settings.font_size, 0);
+        assert_eq!(config.settings.code_font_family, "");
         assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
         assert_eq!(config.settings.sidebar_width, 296);
@@ -637,6 +640,7 @@ mod tests {
         assert!(raw.contains("\"vimUseSystemClipboard\""));
         assert!(raw.contains("\"lineNumbers\""));
         assert!(raw.contains("\"wordWrap\""));
+        assert!(raw.contains("\"codeFontFamily\""));
         assert!(raw.contains("\"pdfThumbnails\""));
         assert!(raw.contains("\"settings\""));
         let loaded: Config = serde_json::from_str(&raw).unwrap();
@@ -674,6 +678,7 @@ mod tests {
         }"#;
         let config: Config = serde_json::from_str(raw).unwrap();
         assert_eq!(config.active, Some(vec!["a".to_string(), "b".to_string()]));
+        assert_eq!(config.settings.code_font_family, "");
 
         let legacy: Config = serde_json::from_str(
             r#"{"roots":[{"id":"a","name":"notes","path":"/tmp/a"},{"id":"b","name":"work","path":"/tmp/b"}]}"#,

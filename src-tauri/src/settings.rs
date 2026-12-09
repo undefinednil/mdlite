@@ -60,6 +60,7 @@ pub struct AppSettings {
     pub pdf_thumbnails: bool,
     pub language: String,
     pub font_family: String,
+    pub code_font_family: String,
     pub font_size: u32,
     pub tabs_enabled: bool,
     pub tab_limit: bool,
@@ -94,6 +95,7 @@ impl Default for AppSettings {
             pdf_thumbnails: true,
             language: "en".to_string(),
             font_family: String::new(),
+            code_font_family: String::new(),
             font_size: 0,
             tabs_enabled: true,
             tab_limit: false,
@@ -201,6 +203,10 @@ impl AppSettings {
         if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
             self.font_family = String::new();
         }
+        self.code_font_family = self.code_font_family.trim().to_string();
+        if self.code_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            self.code_font_family = String::new();
+        }
         if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
             self.font_size = 0;
         }
@@ -264,6 +270,9 @@ impl AppSettings {
         }
         if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
             return Err(ApiError::bad_request("font family is too long"));
+        }
+        if self.code_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            return Err(ApiError::bad_request("code font family is too long"));
         }
 
         if self.vim_remaps.len() > MAX_REMAPS {
@@ -355,6 +364,7 @@ mod tests {
         assert!(settings.pdf_thumbnails);
         assert_eq!(settings.language, "en");
         assert_eq!(settings.font_family, "");
+        assert_eq!(settings.code_font_family, "");
         assert_eq!(settings.font_size, 0);
         assert!(settings.vim_remaps.is_empty());
         assert!(settings.shortcuts.is_empty());
@@ -384,6 +394,8 @@ mod tests {
         settings.tab_size = 0;
         settings.indent_width = 99;
         settings.scroll_off = 999;
+        settings.font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
+        settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
         let repaired = settings.repair();
         assert_eq!(repaired.main_width, 100);
         assert_eq!(repaired.sidebar_width, MAX_SIDEBAR_WIDTH);
@@ -391,6 +403,8 @@ mod tests {
         assert_eq!(repaired.tab_size, MIN_TAB_SIZE);
         assert_eq!(repaired.indent_width, MAX_TAB_SIZE);
         assert_eq!(repaired.scroll_off, 50);
+        assert_eq!(repaired.font_family, "");
+        assert_eq!(repaired.code_font_family, "");
 
         let mut settings = AppSettings::default();
         settings.tab_size = 0;
@@ -418,6 +432,10 @@ mod tests {
 
         let mut settings = AppSettings::default();
         settings.diagram_max_height = MIN_DIAGRAM_HEIGHT - 1;
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
         assert!(settings.sanitize().is_err());
     }
 

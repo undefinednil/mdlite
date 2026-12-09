@@ -24,7 +24,7 @@ Remove the app from the Dock and add it back if the old icon remains.
 
 - Read the terminal that ran `npm run dev`. A Rust compile error stops the window from opening.
 - The Tauri window loads `http://localhost:5173`. Make sure Vite is running and the port is free.
-- Development builds allow the webview devtools. Press `Cmd+Alt+I` on macOS or `Ctrl+Shift+I` on Windows to see JavaScript errors.
+- Development builds allow the webview devtools. On Windows, right-click the window and choose **Inspect** (the WebView2 browser shortcuts are off, so `Ctrl+Shift+I` does not open them). On macOS, press `Cmd+Alt+I`.
 - If the window opens but the tree is empty, open Settings and confirm at least one root is active and its folder is readable.
 
 ## The sidebar says "No active folders"
