@@ -2066,6 +2066,7 @@ button {
 }
 
 .diagram-max .mermaid svg {
+  flex: none;
   margin: auto;
   max-width: none;
 }

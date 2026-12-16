@@ -24,8 +24,22 @@ Object.defineProperty(window.Element.prototype, 'scrollIntoView', {
   value: () => {},
 })
 
-const { attachDiagramPan, attachMermaidZoom, canStartDiagramPan, clearJumpHighlights, diagramPanScroll, enhance, renderMarkdown } =
-  await import('./markdown')
+const {
+  attachDiagramPan,
+  attachMermaidZoom,
+  canStartDiagramPan,
+  clearJumpHighlights,
+  diagramAnchorFraction,
+  diagramPanScroll,
+  diagramZoomScroll,
+  enhance,
+  renderMarkdown,
+  resetMaximizedDiagramZoom,
+  stepDiagramZoom,
+  stepMaximizedDiagramZoom,
+  wheelDiagramZoom,
+  wheelMaximizedDiagramZoom,
+} = await import('./markdown')
 const { relPath } = await import('./paths')
 const { markFindHits } = await import('./findInView')
 const { readStored } = await import('./localStore')
@@ -163,6 +177,102 @@ test('a mermaid diagram zooms in, out and back to 100%', () => {
   assert.equal(reset.textContent, '100%')
 })
 
+test('diagram zoom helpers clamp their steps and wheel deltas', () => {
+  assert.equal(stepDiagramZoom(1, 1), 1.25)
+  assert.equal(stepDiagramZoom(1, -1), 0.75)
+  assert.equal(stepDiagramZoom(0.25, -1), 0.25)
+  assert.equal(stepDiagramZoom(4, 1), 4)
+  assert.equal(wheelDiagramZoom(1, 0), 1)
+  assert.ok(wheelDiagramZoom(1, -100) > 1)
+  assert.ok(wheelDiagramZoom(1, 100) < 1)
+  assert.equal(wheelDiagramZoom(1, -100000), 4)
+  assert.equal(wheelDiagramZoom(1, 100000), 0.25)
+  assert.equal(wheelDiagramZoom(1, -6, 1), 1.21)
+})
+
+test('diagram zoom anchors at the cursor', () => {
+  assert.equal(diagramAnchorFraction(400, 0, 764, 18, 400, true), 0.5)
+  assert.equal(diagramAnchorFraction(0, 0, 764, 18, 400, true), 0)
+  assert.equal(diagramAnchorFraction(800, 0, 764, 18, 400, true), 1)
+  assert.equal(diagramAnchorFraction(100, 0, 300, 18, 400, false), (100 - 18) / 400)
+  assert.equal(diagramZoomScroll(400, 764, 18, 900, 0.5, true), 68)
+  assert.equal(diagramZoomScroll(300, 764, 18, 900, 0.25, true), -57)
+  assert.equal(diagramZoomScroll(100, 300, 18, 400, 0.2, false), -2)
+})
+
+test('the mouse wheel keeps the point under the cursor while zooming', () => {
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML = '<svg width="400" viewBox="0 0 400 200"><rect width="400" height="200"></rect></svg>'
+  host.style.padding = '18px'
+  stubWidth(host, 500)
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 500 })
+  Object.defineProperty(host, 'clientHeight', { configurable: true, value: 500 })
+  Object.defineProperty(host, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ left: 0, top: 0, width: 500, height: 500 }),
+  })
+  attachMermaidZoom(host)
+  const block = host.parentElement as HTMLElement
+  document.body.appendChild(block)
+
+  const svg = host.querySelector('svg') as SVGSVGElement
+  Object.defineProperty(svg, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => {
+      const width = parseFloat(svg.style.width) || 400
+      return { left: 0, top: 0, width, height: width / 2 }
+    },
+  })
+
+  host.dispatchEvent(
+    new window.WheelEvent('wheel', {
+      deltaY: -100,
+      clientX: 300,
+      clientY: 100,
+      bubbles: true,
+      cancelable: true,
+    }),
+  )
+  assert.equal(svg.style.width, '488px')
+  assert.ok(Math.abs(host.scrollLeft - 23) < 0.01, `scrollLeft ${host.scrollLeft}`)
+  assert.ok(Math.abs(host.scrollTop - 18.04) < 0.1, `scrollTop ${host.scrollTop}`)
+  block.remove()
+})
+
+test('the mouse wheel zooms a mermaid diagram in and out', () => {
+  const host = document.createElement('div')
+  host.className = 'mermaid'
+  host.innerHTML = '<svg width="400" viewBox="0 0 400 200"><rect width="400" height="200"></rect></svg>'
+  attachMermaidZoom(host)
+
+  const svg = host.querySelector('svg') as SVGSVGElement
+  const value = host.parentElement?.querySelector('.mermaid-zoom-value')
+
+  const wheel = (deltaY: number, ctrlKey = false) => {
+    const event = new window.WheelEvent('wheel', { deltaY, ctrlKey, bubbles: true, cancelable: true })
+    host.dispatchEvent(event)
+    return event
+  }
+
+  assert.equal(wheel(0).defaultPrevented, false)
+  assert.equal(wheel(-100).defaultPrevented, true)
+  assert.equal(svg.style.width, '488px')
+  assert.equal(value?.textContent, '122%')
+  wheel(100)
+  assert.equal(svg.style.width, '400px')
+  assert.equal(value?.textContent, '100%')
+
+  for (let index = 0; index < 20; index++) wheel(100)
+  assert.equal(value?.textContent, '25%')
+  assert.equal(svg.style.width, '100px')
+  for (let index = 0; index < 40; index++) wheel(-100)
+  assert.equal(value?.textContent, '400%')
+  assert.equal(svg.style.width, '1600px')
+
+  assert.equal(wheel(-100, true).defaultPrevented, false)
+})
+
 test('a mermaid diagram maximizes over the main area and restores', () => {
   const main = document.createElement('div')
   main.className = 'main'
@@ -188,12 +298,27 @@ test('a mermaid diagram maximizes over the main area and restores', () => {
   assert.equal(toggle.getAttribute('aria-pressed'), 'true')
   assert.equal(overlay.querySelector('[aria-pressed="true"]'), toggle)
 
+  const svg = host.querySelector('svg') as SVGSVGElement
+  assert.equal(stepMaximizedDiagramZoom(1), true)
+  assert.equal(svg.style.width, '500px')
+  assert.equal(overlay.querySelector('.mermaid-zoom-value')?.textContent, '125%')
+  assert.equal(wheelMaximizedDiagramZoom(-100), true)
+  assert.equal(svg.style.width, '612px')
+  assert.equal(overlay.querySelector('.mermaid-zoom-value')?.textContent, '153%')
+  assert.equal(resetMaximizedDiagramZoom(), true)
+  assert.equal(svg.style.width, '400px')
+  assert.equal(overlay.querySelector('.mermaid-zoom-value')?.textContent, '100%')
+  assert.equal(wheelMaximizedDiagramZoom(0), false)
+
   document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   assert.equal(document.querySelector('.diagram-max'), null)
   assert.equal(block.parentElement, document.body)
   assert.equal(host.parentElement, block)
   assert.equal(toggle.getAttribute('aria-label'), 'Maximize diagram')
   assert.equal(toggle.getAttribute('aria-pressed'), 'false')
+  assert.equal(stepMaximizedDiagramZoom(1), false)
+  assert.equal(resetMaximizedDiagramZoom(), false)
+  assert.equal(wheelMaximizedDiagramZoom(-100), false)
 
   toggle.click()
   const minimize = document.querySelector<HTMLButtonElement>('[aria-label="Minimize diagram"]')
@@ -245,6 +370,7 @@ test('a zoomed mermaid diagram pans by dragging but keeps text selection', () =>
   Object.defineProperty(host, 'clientHeight', { configurable: true, value: 300 })
   host.scrollLeft = 100
   host.scrollTop = 60
+  document.body.appendChild(host)
   attachDiagramPan(host)
 
   const pointer = (type: string, target: Element, x: number, y: number) => {
@@ -281,12 +407,14 @@ test('a zoomed mermaid diagram pans by dragging but keeps text selection', () =>
   const next = new window.MouseEvent('click', { bubbles: true, cancelable: true })
   shape.dispatchEvent(next)
   assert.equal(next.defaultPrevented, false)
+  host.remove()
 })
 
 test('a diagram that fits still pans from its background', () => {
   const host = document.createElement('div')
   host.className = 'mermaid'
   host.innerHTML = '<svg width="200" height="100"></svg>'
+  document.body.appendChild(host)
   attachDiagramPan(host)
 
   const pointer = (type: string, x: number, y: number) => {
@@ -305,6 +433,7 @@ test('a diagram that fits still pans from its background', () => {
   assert.equal(host.classList.contains('dragging'), true)
   pointer('pointerup', 50, 50)
   assert.equal(host.classList.contains('dragging'), false)
+  host.remove()
 })
 
 test('a mermaid diagram starts at its native size instead of the fitted width', () => {

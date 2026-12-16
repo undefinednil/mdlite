@@ -2,27 +2,20 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { resolveBundle, runTauriBuild } from './build.mjs'
 
 const root = process.cwd()
 const target = process.env.CARGO_TARGET_DIR
   ? path.resolve(process.env.CARGO_TARGET_DIR)
   : path.join(root, 'src-tauri', 'target')
 
-const bundle =
-  process.platform === 'win32' ? 'nsis' : process.platform === 'darwin' ? 'app' : 'deb'
+const bundle = resolveBundle()
 const binary =
   process.platform === 'darwin'
     ? path.join(target, 'release', 'bundle', 'macos', 'mdlite.app', 'Contents', 'MacOS', 'mdlite')
     : process.platform === 'win32'
       ? path.join(target, 'release', 'mdlite.exe')
       : path.join(target, 'release', 'mdlite')
-
-const run = (command, args, options = {}) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: 'inherit', ...options })
-    child.on('error', reject)
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))))
-  })
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -73,9 +66,7 @@ async function build() {
     return
   }
   console.log(`e2e: building the packaged app (${bundle})`)
-  await run('npx', ['tauri', 'build', '--bundles', bundle], {
-    env: { ...process.env, VITE_MDLITE_SELFTEST: '1' },
-  })
+  await runTauriBuild(bundle, { VITE_MDLITE_SELFTEST: '1' })
 }
 
 async function main() {

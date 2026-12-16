@@ -160,6 +160,51 @@ const MERMAID_ZOOM_MAX = 4
 const DIAGRAM_PAN_THRESHOLD = 3
 const DIAGRAM_PAN_SELECTABLE = new Set(['text', 'tspan', 'foreignobject', 'a'])
 
+function clampDiagramZoom(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.min(MERMAID_ZOOM_MAX, Math.max(MERMAID_ZOOM_MIN, Math.round(value * 100) / 100))
+}
+
+export function stepDiagramZoom(zoom: number, direction: 1 | -1): number {
+  return clampDiagramZoom(zoom + direction * MERMAID_ZOOM_STEP)
+}
+
+export function wheelDiagramZoom(zoom: number, deltaY: number, deltaMode = 0): number {
+  if (!deltaY) return zoom
+  const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 800 : deltaY
+  return clampDiagramZoom(zoom * Math.exp(-pixels * 0.002))
+}
+
+export interface DiagramZoomPoint {
+  x: number
+  y: number
+}
+
+export function diagramAnchorFraction(
+  cursor: number,
+  scroll: number,
+  viewport: number,
+  padding: number,
+  size: number,
+  centered: boolean,
+): number {
+  if (!(size > 0)) return 0.5
+  const offset = padding + (centered ? Math.max(0, (viewport - size) / 2) : 0)
+  return Math.min(1, Math.max(0, (scroll + cursor - offset) / size))
+}
+
+export function diagramZoomScroll(
+  cursor: number,
+  viewport: number,
+  padding: number,
+  size: number,
+  anchor: number,
+  centered: boolean,
+): number {
+  const offset = padding + (centered ? Math.max(0, (viewport - size) / 2) : 0)
+  return offset + anchor * size - cursor
+}
+
 export function canStartDiagramPan(target: Element | null): boolean {
   for (let node = target; node; node = node.parentElement) {
     if (DIAGRAM_PAN_SELECTABLE.has(node.localName.toLowerCase())) return false
@@ -199,12 +244,19 @@ function zoomButton(icon: string, label: string, onClick: () => void): HTMLButto
   return button
 }
 
+interface DiagramZoomControl {
+  step: (direction: 1 | -1) => void
+  reset: () => void
+  wheel: (deltaY: number, deltaMode: number, point?: DiagramZoomPoint) => void
+}
+
 interface MaximizedDiagram {
   block: HTMLElement
   placeholder: Comment
   overlay: HTMLElement
   toggle: HTMLButtonElement
   glyph: HTMLElement
+  zoom: DiagramZoomControl
   onKeyDown: (event: KeyboardEvent) => void
 }
 
@@ -236,10 +288,36 @@ export function closeMaximizedDiagram(): void {
   setMaximizeState(current.toggle, current.glyph, false)
 }
 
+/** Step the zoom of the diagram that fills the main area; false when none is open. */
+export function stepMaximizedDiagramZoom(direction: 1 | -1): boolean {
+  if (!maximized) return false
+  maximized.zoom.step(direction)
+  return true
+}
+
+/** Reset the zoom of the diagram that fills the main area; false when none is open. */
+export function resetMaximizedDiagramZoom(): boolean {
+  if (!maximized) return false
+  maximized.zoom.reset()
+  return true
+}
+
+/** Zoom the maximized diagram by a wheel delta; false when none is open or nothing scrolls. */
+export function wheelMaximizedDiagramZoom(
+  deltaY: number,
+  deltaMode = 0,
+  point?: DiagramZoomPoint,
+): boolean {
+  if (!maximized || !deltaY) return false
+  maximized.zoom.wheel(deltaY, deltaMode, point)
+  return true
+}
+
 function maximizeDiagram(
   block: HTMLElement,
   toggle: HTMLButtonElement,
   glyph: HTMLElement,
+  zoom: DiagramZoomControl,
 ): void {
   const main = document.querySelector<HTMLElement>('.main')
   if (!main) return
@@ -262,9 +340,96 @@ function maximizeDiagram(
     closeMaximizedDiagram()
   }
   document.addEventListener('keydown', onKeyDown, true)
-  maximized = { block, placeholder, overlay, toggle, glyph, onKeyDown }
+  maximized = { block, placeholder, overlay, toggle, glyph, zoom, onKeyDown }
   setMaximizeState(toggle, glyph, true)
   overlay.focus()
+}
+
+interface DiagramZoomAnchor {
+  scale: number
+  cursorX: number
+  cursorY: number
+  screenX: number
+  screenY: number
+  viewportWidth: number
+  viewportHeight: number
+  paddingLeft: number
+  paddingTop: number
+  centerY: boolean
+  anchorX: number
+  anchorY: number
+}
+
+function captureDiagramZoom(
+  host: HTMLElement,
+  svg: SVGSVGElement,
+  point?: DiagramZoomPoint,
+): DiagramZoomAnchor | null {
+  const scale = elementScale(host)
+  const hostRect = host.getBoundingClientRect()
+  const svgRect = svg.getBoundingClientRect()
+  const width = svgRect.width / scale
+  const height = svgRect.height / scale
+  if (!(host.clientWidth > 0) || !(host.clientHeight > 0) || !(width > 0) || !(height > 0)) {
+    return null
+  }
+  const style = window.getComputedStyle(host)
+  const paddingLeft = parseFloat(style.paddingLeft) || 0
+  const paddingRight = parseFloat(style.paddingRight) || 0
+  const paddingTop = parseFloat(style.paddingTop) || 0
+  const paddingBottom = parseFloat(style.paddingBottom) || 0
+  const viewportWidth = Math.max(0, host.clientWidth - paddingLeft - paddingRight)
+  const viewportHeight = Math.max(0, host.clientHeight - paddingTop - paddingBottom)
+  const cursorX = point ? (point.x - hostRect.left) / scale - host.clientLeft : host.clientWidth / 2
+  const cursorY = point ? (point.y - hostRect.top) / scale - host.clientTop : host.clientHeight / 2
+  const screenX = point ? point.x : hostRect.left + (host.clientLeft + cursorX) * scale
+  const screenY = point ? point.y : hostRect.top + (host.clientTop + cursorY) * scale
+  const centerY = style.display === 'flex'
+  return {
+    scale,
+    cursorX,
+    cursorY,
+    screenX,
+    screenY,
+    viewportWidth,
+    viewportHeight,
+    paddingLeft,
+    paddingTop,
+    centerY,
+    anchorX: diagramAnchorFraction(cursorX, host.scrollLeft, viewportWidth, paddingLeft, width, true),
+    anchorY: diagramAnchorFraction(cursorY, host.scrollTop, viewportHeight, paddingTop, height, centerY),
+  }
+}
+
+function restoreDiagramZoom(host: HTMLElement, svg: SVGSVGElement, anchor: DiagramZoomAnchor): void {
+  const rect = svg.getBoundingClientRect()
+  const width = rect.width / anchor.scale
+  const height = rect.height / anchor.scale
+  if (!(width > 0) || !(height > 0)) return
+  host.scrollLeft = diagramZoomScroll(
+    anchor.cursorX,
+    anchor.viewportWidth,
+    anchor.paddingLeft,
+    width,
+    anchor.anchorX,
+    true,
+  )
+  host.scrollTop = diagramZoomScroll(
+    anchor.cursorY,
+    anchor.viewportHeight,
+    anchor.paddingTop,
+    height,
+    anchor.anchorY,
+    anchor.centerY,
+  )
+  const settled = svg.getBoundingClientRect()
+  const dx = settled.left + anchor.anchorX * settled.width - anchor.screenX
+  const dy = settled.top + anchor.anchorY * settled.height - anchor.screenY
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
+  const outer = host.closest<HTMLElement>('.main-body')
+  if (!outer) return
+  if (Math.abs(dx) >= 0.5) outer.scrollLeft += dx
+  if (Math.abs(dy) >= 0.5) outer.scrollTop += dy
 }
 
 export function attachMermaidZoom(host: HTMLElement) {
@@ -297,15 +462,36 @@ export function attachMermaidZoom(host: HTMLElement) {
     svg.style.maxWidth = 'none'
   }
 
-  const setZoom = (next: number) => {
-    zoom = Math.min(MERMAID_ZOOM_MAX, Math.max(MERMAID_ZOOM_MIN, next))
+  const setZoom = (next: number, point?: DiagramZoomPoint) => {
+    const target = clampDiagramZoom(next)
+    if (target === zoom) return
+    const anchor = captureDiagramZoom(host, svg, point)
+    zoom = target
     apply()
+    if (anchor) restoreDiagramZoom(host, svg, anchor)
   }
 
+  const zoomControl: DiagramZoomControl = {
+    step: (direction) => setZoom(stepDiagramZoom(zoom, direction)),
+    reset: () => setZoom(1),
+    wheel: (deltaY, deltaMode, point) => setZoom(wheelDiagramZoom(zoom, deltaY, deltaMode), point),
+  }
+
+  const onWheel = (event: WheelEvent) => {
+    // Ctrl/Cmd + wheel stays with the main-area zoom in the note; a maximized
+    // diagram handles it from App.tsx instead.
+    if (event.ctrlKey || event.metaKey) return
+    if (!event.deltaY) return
+    event.preventDefault()
+    event.stopPropagation()
+    zoomControl.wheel(event.deltaY, event.deltaMode, { x: event.clientX, y: event.clientY })
+  }
+  block.addEventListener('wheel', onWheel, { passive: false })
+
   controls.append(
-    zoomButton('remove', t('Zoom out'), () => setZoom(zoom - MERMAID_ZOOM_STEP)),
+    zoomButton('remove', t('Zoom out'), () => zoomControl.step(-1)),
     value,
-    zoomButton('add', t('Zoom in'), () => setZoom(zoom + MERMAID_ZOOM_STEP)),
+    zoomButton('add', t('Zoom in'), () => zoomControl.step(1)),
   )
   const toggle = zoomButton('fullscreen', t('Maximize diagram'), () => {
     if (maximized?.toggle === toggle) {
@@ -313,11 +499,11 @@ export function attachMermaidZoom(host: HTMLElement) {
       return
     }
     const glyph = toggle.querySelector<HTMLElement>('.material-symbols-rounded')
-    if (glyph) maximizeDiagram(block, toggle, glyph)
+    if (glyph) maximizeDiagram(block, toggle, glyph, zoomControl)
   })
   toggle.setAttribute('aria-pressed', 'false')
   controls.appendChild(toggle)
-  value.addEventListener('click', () => setZoom(1))
+  value.addEventListener('click', () => zoomControl.reset())
   block.appendChild(controls)
   apply()
 }

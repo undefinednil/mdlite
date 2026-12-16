@@ -54,11 +54,13 @@ Build the front end only:
 npm run build
 ```
 
-Build a release bundle:
+Build a release bundle with one command:
 
 ```bash
-npm run bundle
+npm run build:app
 ```
+
+With mise installed and activated, a fresh clone needs only this command. It runs `npm ci` first when `node_modules` is missing or does not match `package.json` and `package-lock.json`, then runs the Tauri release build. Cargo fetches the locked Rust crates during the same build.
 
 On macOS the result is `src-tauri/target/release/bundle/macos/mdlite.app`. On Windows it is an NSIS installer.
 
@@ -68,7 +70,7 @@ Windows builds must run on Windows; Tauri does not cross-compile.
 
 1. Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/vs/features/cplusplus/) with the "Desktop development with C++" workload. This provides the linker and resource compiler Rust needs; you do not write any C or C++.
 2. Install mise and activate it in PowerShell, then run `mise install`. rustup installs the MSVC toolchain by default because the Build Tools are present.
-3. Run `npm ci`, then `npm run bundle` or `npm run bundle:win`.
+3. Run `npm run build:app` or `npm run bundle:win`; the command installs the npm dependencies first when they are missing or out of date.
 
 The installer lands in `src-tauri/target/release/bundle/nsis/mdlite_0.1.0_x64-setup.exe`. WebView2 is preinstalled on Windows 10 and 11. The CI workflow builds the same installer on `windows-latest`, so a tag produces a Windows installer without a Windows machine.
 
@@ -78,6 +80,7 @@ The installer lands in `src-tauri/target/release/bundle/nsis/mdlite_0.1.0_x64-se
 |---|---|
 | `npm run dev` | Tauri development window with hot reload |
 | `npm run build` | Production build of the front end into `dist/` (no type check) |
+| `npm run build:app` | One-command desktop release build for the current platform; syncs npm dependencies first |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Runs every file matching the `src/**/*.test.ts` glob from `package.json` |
 | `npm run icons` | Rebuild the app icon, platform icon set and sidebar logo |
@@ -87,7 +90,7 @@ The installer lands in `src-tauri/target/release/bundle/nsis/mdlite_0.1.0_x64-se
 | `npm run bundle:win` | Windows NSIS installer; run on Windows |
 | `npm run bundle:win:msi` | Windows MSI; run on Windows |
 
-`scripts/bundle.mjs` forwards the target to `tauri build --bundles`. With no argument it picks `app` on macOS, `nsis` on Windows and `deb` on Linux.
+`scripts/build.mjs` owns the dependency check and the Tauri build. It hashes `package.json` and `package-lock.json` into `node_modules/.mdlite-deps`; the root `postinstall` script refreshes that stamp. `npm run build:app` runs `npm ci` first when the stamp differs or the Tauri CLI or Vite files are missing. `npm run build:app` and `scripts/bundle.mjs` both use this runner; `scripts/bundle.mjs` forwards the target to `tauri build --bundles`. With no argument it picks `app` on macOS, `nsis` on Windows and `deb` on Linux.
 
 ## Checks
 
@@ -163,7 +166,7 @@ The manual steps remain useful when you want to inspect the full report:
 1. Build with the flag:
 
    ```bash
-   VITE_MDLITE_SELFTEST=1 npx tauri build --bundles app
+   VITE_MDLITE_SELFTEST=1 npm run build:app
    ```
 
 2. Create a throwaway vault with at least one text file and one image. The image makes the `assetImage` check load a real file; without one it reports `no images in root`. Never point the test at a real vault.
@@ -190,10 +193,10 @@ The manual steps remain useful when you want to inspect the full report:
 5. Quit the app, delete the temporary vault and rebuild without the flag:
 
    ```bash
-   npm run bundle
+   npm run build:app
    ```
 
-The flag is read at build time. A normal `npm run bundle` does not include the self-test import.
+The flag is read at build time. A normal `npm run build:app` does not include the self-test import.
 
 ## Icons
 

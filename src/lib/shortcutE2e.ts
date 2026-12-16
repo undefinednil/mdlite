@@ -1358,6 +1358,17 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     if (Number.isFinite(native) && native > 0 && Math.abs(parseFloat(svg.style.width) - native) > 1) {
       throw new Error(`100% is not the native size: ${svg.style.width} for a ${native}px viewBox`)
     }
+    host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))
+    await wait(40)
+    const wheeledWidth = parseFloat(svg.style.width)
+    if (!(wheeledWidth > native)) {
+      throw new Error(`the mouse wheel did not zoom the diagram: ${svg.style.width} for a ${native}px viewBox`)
+    }
+    if (host.parentElement?.querySelector('.mermaid-zoom-value')?.textContent === '100%') {
+      throw new Error('the mouse wheel did not update the percentage')
+    }
+    host.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }))
+    await wait(40)
     const cap = Number.parseFloat(
       getComputedStyle(document.querySelector('.app') ?? document.documentElement).getPropertyValue(
         '--diagram-max-height',
@@ -1379,6 +1390,28 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     if (host.getBoundingClientRect().height > capHeight + 1) {
       throw new Error(
         `the diagram box is taller than its cap: ${host.getBoundingClientRect().height} > ${capHeight}`,
+      )
+    }
+    const hostBox = host.getBoundingClientRect()
+    const cursorX = hostBox.left + hostBox.width / 2
+    const cursorY = hostBox.top + hostBox.height / 2
+    const svgBefore = svg.getBoundingClientRect()
+    const anchorX = (cursorX - svgBefore.left) / svgBefore.width
+    host.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -100,
+        clientX: cursorX,
+        clientY: cursorY,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await wait(60)
+    const svgAfter = svg.getBoundingClientRect()
+    const anchoredX = svgAfter.left + anchorX * svgAfter.width
+    if (Math.abs(anchoredX - cursorX) > 2) {
+      throw new Error(
+        `the diagram zoomed away from the cursor: ${anchoredX} vs ${cursorX}`,
       )
     }
     host.setPointerCapture = () => {}
@@ -1456,6 +1489,58 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     if (Number(getComputedStyle(penLayer).zIndex) <= Number(getComputedStyle(overlay).zIndex)) {
       throw new Error('the pen layer is not above the maximized diagram')
     }
+
+    const svg = overlay.querySelector('svg')
+    const zoomValue = () => overlay.querySelector('.mermaid-zoom-value')?.textContent ?? ''
+    const resetZoom = overlay.querySelector<HTMLButtonElement>('.mermaid-zoom-value')
+    const zoomInButton = overlay.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')
+    if (!svg || !resetZoom || !zoomInButton) {
+      throw new Error('the maximized diagram is missing its zoom controls')
+    }
+    resetZoom.click()
+    await wait(40)
+    const startWidth = parseFloat(svg.style.width)
+    if (zoomValue() !== '100%') throw new Error(`the diagram zoom did not reset: ${zoomValue()}`)
+    zoomInButton.click()
+    await wait(40)
+    if (!(parseFloat(svg.style.width) > startWidth)) {
+      throw new Error(`zoom in did not grow the maximized diagram: ${svg.style.width}`)
+    }
+    if (zoomValue() !== '125%') throw new Error(`zoom in showed ${zoomValue()}`)
+    press(overlay, '0', { ctrlKey: true })
+    await wait(40)
+    if (Math.abs(parseFloat(svg.style.width) - startWidth) > 1) {
+      throw new Error(`Ctrl+0 did not reset the maximized diagram: ${svg.style.width}`)
+    }
+    press(overlay, '=', { ctrlKey: true })
+    await wait(40)
+    if (!(parseFloat(svg.style.width) > startWidth)) {
+      throw new Error(`Ctrl+= did not zoom the maximized diagram: ${svg.style.width}`)
+    }
+    press(overlay, '0', { ctrlKey: true })
+    await wait(40)
+    host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))
+    await wait(40)
+    const wheeled = parseFloat(svg.style.width)
+    if (!(wheeled > startWidth)) {
+      throw new Error(`the mouse wheel did not zoom the maximized diagram: ${svg.style.width}`)
+    }
+    host.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }),
+    )
+    await wait(40)
+    if (!(parseFloat(svg.style.width) > wheeled)) {
+      throw new Error(`Ctrl+wheel did not zoom the maximized diagram: ${svg.style.width}`)
+    }
+    for (let index = 0; index < 20; index += 1) zoomInButton.click()
+    await wait(40)
+    const styleWidth = parseFloat(svg.style.width)
+    const rectWidth = svg.getBoundingClientRect().width
+    if (styleWidth > host.clientWidth + 1 && Math.abs(rectWidth - styleWidth) > 1) {
+      throw new Error(`the maximized diagram shrank to its box: ${rectWidth} for ${styleWidth}`)
+    }
+    resetZoom.click()
+    await wait(40)
 
     body.focus()
     press(body, 'W', { ctrlKey: true, shiftKey: true })

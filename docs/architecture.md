@@ -208,7 +208,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the two clipboard switches (`vimD
 | `src/lib/bundleData.ts` | Collects the pen and table data for the files in a `.mdlite` export and restores it under the imported paths |
 | `src/lib/treeDrop.ts` | Drop point conversion and the row-to-folder rule shared by the native drop and the tree drag |
 | `src/lib/mainZoom.ts` | Main-area zoom limits, key and wheel steps, and the centred page layout math. `App.tsx` resets the zoom when the open file changes and leaves Excalidraw's own zoom alone. |
-| `src/lib/markdown.ts` | Markdown rendering and sanitizing, Shiki, Mermaid, the diagram zoom pill, maximize surface and drag pan, image and table resizing, search highlights |
+| `src/lib/markdown.ts` | Markdown rendering and sanitizing, Shiki, Mermaid, the diagram zoom pill and wheel zoom, maximize surface and drag pan, image and table resizing, search highlights |
 | `src/lib/overlayStore.ts` | Loads and saves a pen overlay per root and file, dropping the entry when the overlay is empty |
 | `src/lib/tableWidths.ts` | Markdown table column shares: content-based defaults, stored percentages and drag math |
 | `src/lib/tabs.ts` | Open-tab ordering: append or newest-first placement, activation, overflow and close neighbour |

@@ -16,15 +16,17 @@ npm install
 npm run dev          # dev window with hot reload
 ```
 
-Build a release bundle:
+Build a release bundle with one command:
 
 ```bash
-npm run bundle   # .app on macOS, NSIS installer on Windows
+npm run build:app   # .app on macOS, NSIS installer on Windows
 ```
+
+The command installs the npm dependencies first when `node_modules` is missing or out of date, then builds the bundle.
 
 The macOS bundle lands in `src-tauri/target/release/bundle/macos/mdlite.app` (~23 MB). Open it with `open src-tauri/target/release/bundle/macos/mdlite.app`, or drag it to `/Applications`.
 
-Other targets: `bundle:win`, `bundle:win:msi`, `bundle:dmg`. `bundle:dmg` needs a signed-in desktop session because it drives Finder through AppleScript.
+Other targets: `bundle:win`, `bundle:win:msi`, `bundle:dmg`. They check dependencies the same way. `bundle:dmg` needs a signed-in desktop session because it drives Finder through AppleScript.
 
 Windows builds must run on Windows; Tauri does not cross-compile. The NSIS installer lands in `src-tauri/target/release/bundle/nsis/`, and CI builds both bundles on a tag. See [Development](docs/development.md) for the Windows prerequisites and bundle commands.
 

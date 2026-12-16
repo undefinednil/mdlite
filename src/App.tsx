@@ -47,6 +47,7 @@ import { droppedFileAction } from './lib/drop'
 import { showsOpenFolderScreen } from './lib/firstScreen'
 import { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } from './lib/findInView'
 import { mainZoomCap, mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMainZoom, zoomAnchor, type ZoomAnchor } from './lib/mainZoom'
+import { resetMaximizedDiagramZoom, stepMaximizedDiagramZoom, wheelMaximizedDiagramZoom } from './lib/markdown'
 import { pageMaxWidth } from './lib/pageWidth'
 import { penAvailable } from './lib/pen'
 import {
@@ -1744,6 +1745,15 @@ export default function App() {
     if (!element) return
     const onWheel = (event: WheelEvent) => {
       if (event.target instanceof Element && event.target.closest('.excalidraw-host')) return
+      if (
+        wheelMaximizedDiagramZoom(event.deltaY, event.deltaMode, {
+          x: event.clientX,
+          y: event.clientY,
+        })
+      ) {
+        event.preventDefault()
+        return
+      }
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
       setZoom(wheelMainZoom(mainZoomRef.current, event.deltaY, event.deltaMode))
@@ -1777,17 +1787,17 @@ export default function App() {
       }
       if (event.key === '+' || event.key === '=') {
         event.preventDefault()
-        setZoom(stepMainZoom(mainZoomRef.current, 1))
+        if (!stepMaximizedDiagramZoom(1)) setZoom(stepMainZoom(mainZoomRef.current, 1))
         return
       }
       if (event.key === '-' || event.key === '_') {
         event.preventDefault()
-        setZoom(stepMainZoom(mainZoomRef.current, -1))
+        if (!stepMaximizedDiagramZoom(-1)) setZoom(stepMainZoom(mainZoomRef.current, -1))
         return
       }
       if (event.key === '0') {
         event.preventDefault()
-        setZoom(1)
+        if (!resetMaximizedDiagramZoom()) setZoom(1)
       }
     }
     window.addEventListener('keydown', onZoomKey)

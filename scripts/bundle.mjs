@@ -1,18 +1,12 @@
-import { spawn } from 'node:child_process'
+import { resolveBundle, runTauriBuild } from './build.mjs'
 
-const overrides = new Set(['app', 'dmg', 'nsis', 'msi', 'deb', 'rpm', 'appimage'])
-const requested = process.argv[2]
-
-const bundle =
-  requested && overrides.has(requested)
-    ? requested
-    : process.platform === 'win32'
-      ? 'nsis'
-      : process.platform === 'darwin'
-        ? 'app'
-        : 'deb'
+const bundle = resolveBundle(process.argv[2])
 
 console.log(`building desktop bundle: ${bundle} (${process.platform})`)
 
-const child = spawn('npx', ['tauri', 'build', '--bundles', bundle], { stdio: 'inherit' })
-child.on('exit', (code) => process.exit(code ?? 1))
+try {
+  await runTauriBuild(bundle)
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
