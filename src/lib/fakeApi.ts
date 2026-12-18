@@ -294,7 +294,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const rootApi = (rootId: string): RootApi => ({
     rootId,
     rootPath: rootPath(rootId),
-    tree: async () => ({ nodes: buildTree(vault(rootId)) }),
+    tree: async () => ({ nodes: buildTree(vault(rootId)), truncated: false }),
 
     read: async (path: RelPath) => {
       const normalized = normalizePath(path)

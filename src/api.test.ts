@@ -97,7 +97,7 @@ test('file reading, writing and export keep their names and argument keys', asyn
   const saved = { path: 'notes/a.md', mtime: 2, size: 4 }
   const { client, calls } = createRecordingClient({
     info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault', search: true }], active: ['r1'], recent: [] },
-    tree: [node],
+    tree: { nodes: [node], truncated: false },
     read_file: doc,
     write_file: saved,
     save_text_file: null,
@@ -106,7 +106,7 @@ test('file reading, writing and export keep their names and argument keys', asyn
   await api.info()
   const rootApi = api.forRoot('r1')
 
-  assert.deepEqual(await rootApi.tree(), { nodes: [node] })
+  assert.deepEqual(await rootApi.tree(), { nodes: [node], truncated: false })
   assert.deepEqual(calls[1], { command: 'tree', args: { rootId: 'r1' } })
   assert.deepEqual(await rootApi.read(relPath('notes/a.md')), doc)
   assert.deepEqual(calls[2], { command: 'read_file', args: { rootId: 'r1', path: 'notes/a.md' } })

@@ -58,7 +58,7 @@ import {
   toggleSidebar,
   visibleSidebarWidth,
 } from './lib/sidebar'
-import { collectFiles, collectFolders, collectPaths, findNode, walkTree } from './lib/tree'
+import { collectFiles, collectFolders, collectPaths, filterIgnored, findNode } from './lib/tree'
 import { applyVimSettings } from './lib/vim'
 
 const ExcalidrawView = lazy(() => import('./components/ExcalidrawView'))
@@ -146,6 +146,7 @@ interface BundleExportState {
 
 export default function App() {
   const [trees, setTrees] = useState<Record<string, TreeNode[]>>({})
+  const [truncatedTrees, setTruncatedTrees] = useState<Record<string, boolean>>({})
   const [treeTick, setTreeTick] = useState(0)
   const [expanded, setExpanded] = useState<Record<string, Set<RelPath>>>({})
   const [selected, setSelected] = useState<RootedPath | null>(null)
@@ -244,8 +245,20 @@ export default function App() {
   const cycleRef = useRef(cycle)
   cycleRef.current = cycle
 
-  const treesRef = useRef(trees)
-  treesRef.current = trees
+  // The sidebar and every tree-shaped view hide gitignored entries when the
+  // tree setting is on. The file finder filters separately because it can keep
+  // showing them while the tree hides them, or the other way round.
+  const visibleTrees = useMemo(() => {
+    if (!settings.treeUseGitignore) return trees
+    const next: Record<string, TreeNode[]> = {}
+    for (const [rootId, nodes] of Object.entries(trees)) {
+      next[rootId] = filterIgnored(nodes)
+    }
+    return next
+  }, [trees, settings.treeUseGitignore])
+
+  const treesRef = useRef(visibleTrees)
+  treesRef.current = visibleTrees
 
   const selectedRef = useRef<RootedPath | null>(selected)
   selectedRef.current = selected
@@ -325,16 +338,25 @@ export default function App() {
     [roots],
   )
   const treeRoots = useMemo(
-    () => activeRoots.map((root) => ({ root, nodes: trees[root.id] ?? [] })),
-    [activeRoots, trees],
+    () =>
+      activeRoots.map((root) => ({
+        root,
+        nodes: visibleTrees[root.id] ?? [],
+        truncated: truncatedTrees[root.id] ?? false,
+      })),
+    [activeRoots, visibleTrees, truncatedTrees],
   )
   const paletteRoots = useMemo(
     () =>
-      searchRoots.map((root) => ({
-        root,
-        files: collectFiles(trees[root.id] ?? []),
-      })),
-    [searchRoots, trees],
+      searchRoots.map((root) => {
+        const nodes = trees[root.id] ?? []
+        return {
+          root,
+          files: collectFiles(settings.searchUseGitignore ? filterIgnored(nodes) : nodes),
+          truncated: truncatedTrees[root.id] ?? false,
+        }
+      }),
+    [searchRoots, trees, truncatedTrees, settings.searchUseGitignore],
   )
   const focusedRoot = activeRoots.find((root) => root.id === focusedRootId) ?? activeRoots[0] ?? null
   const currentDir = focusedRoot ? currentDirs[focusedRoot.id] ?? relPath('') : relPath('')
@@ -395,6 +417,7 @@ export default function App() {
     if (!infoReady) return
     if (!activeRootIds.length) {
       setTrees({})
+      setTruncatedTrees({})
       return
     }
     let alive = true
@@ -402,7 +425,8 @@ export default function App() {
       const results = await Promise.all(
         activeRootIds.map(async (id) => {
           try {
-            return { id, nodes: (await api.forRoot(id).tree()).nodes }
+            const tree = await api.forRoot(id).tree()
+            return { id, nodes: tree.nodes, truncated: tree.truncated }
           } catch (error) {
             return { id, error: error instanceof Error ? error : new Error(String(error)) }
           }
@@ -410,18 +434,19 @@ export default function App() {
       )
       if (!alive) return
       const next: Record<string, TreeNode[]> = {}
+      const cut: Record<string, boolean> = {}
       for (const result of results) {
-        if (result.nodes) next[result.id] = result.nodes
+        if (result.nodes) {
+          next[result.id] = result.nodes
+          cut[result.id] = Boolean(result.truncated)
+        }
       }
       setTrees(next)
+      setTruncatedTrees(cut)
       for (const [rootId, nodes] of Object.entries(next)) {
-        let entries = 0
-        walkTree(nodes, () => {
-          entries += 1
-        })
-        // The tree command stops at 20,000 entries. A cut-off tree cannot prove
-        // that a missing file was deleted, so keep its stored data.
-        if (entries >= 20_000) continue
+        // A cut-off tree cannot prove that a missing file was deleted, so keep
+        // its stored data.
+        if (cut[rootId]) continue
         try {
           sweepRoot(localStorage, rootId, new Set(collectFiles(nodes)))
         } catch {
@@ -1197,6 +1222,11 @@ export default function App() {
         delete next[id]
         return next
       })
+      setTruncatedTrees((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
       setExpanded((prev) => {
         const next = { ...prev }
         delete next[id]
@@ -1247,7 +1277,10 @@ export default function App() {
   }, [])
 
   const updateSettings = useCallback((next: AppSettings) => {
-    const dsStoreChanged = settingsRef.current.hideDsStore !== next.hideDsStore
+    const treeChanged =
+      settingsRef.current.hideDsStore !== next.hideDsStore ||
+      settingsRef.current.treeUseGitignore !== next.treeUseGitignore ||
+      settingsRef.current.searchUseGitignore !== next.searchUseGitignore
     settingsRef.current = next
     setSettings(next)
     const seq = ++settingsSeqRef.current
@@ -1260,7 +1293,7 @@ export default function App() {
         if (seq !== settingsSeqRef.current) return
         settingsRef.current = data.settings
         setSettings(data.settings)
-        if (dsStoreChanged) setTreeTick((value) => value + 1)
+        if (treeChanged) setTreeTick((value) => value + 1)
       })
       .catch(async (err: Error) => {
         if (seq !== settingsSeqRef.current) return
@@ -2360,6 +2393,7 @@ export default function App() {
     try {
       const result = await api.forRoot(rootId).tree()
       setTrees((prev) => ({ ...prev, [rootId]: result.nodes }))
+      setTruncatedTrees((prev) => ({ ...prev, [rootId]: result.truncated }))
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error))
     }
@@ -2639,7 +2673,7 @@ export default function App() {
       if (!focusedRoot) return <div className="centered muted">{t('No active folders')}</div>
       return (
         <FolderView
-          nodes={trees[focusedRoot.id] ?? []}
+          nodes={visibleTrees[focusedRoot.id] ?? []}
           shortcuts={settings.shortcuts}
           dir={currentDirs[focusedRoot.id] ?? relPath('')}
           rootName={focusedRoot.name}

@@ -67,6 +67,7 @@ pub fn grep(
     regex: bool,
     case_sensitive: bool,
     hide_ds_store: bool,
+    use_gitignore: bool,
 ) -> ApiResult<GrepResponse> {
     if query.is_empty() {
         return Ok(empty());
@@ -76,9 +77,11 @@ pub fn grep(
     }
 
     let started = Instant::now();
-    match grep_with_rg(root, query, regex, case_sensitive, hide_ds_store) {
+    match grep_with_rg(root, query, regex, case_sensitive, hide_ds_store, use_gitignore) {
         Ok(result) => Ok(result),
-        Err(_) => grep_fallback(root, query, regex, case_sensitive, hide_ds_store, started),
+        Err(_) => {
+            grep_fallback(root, query, regex, case_sensitive, hide_ds_store, use_gitignore, started)
+        }
     }
 }
 
@@ -88,6 +91,7 @@ fn grep_with_rg(
     regex: bool,
     case_sensitive: bool,
     hide_ds_store: bool,
+    use_gitignore: bool,
 ) -> Result<GrepResponse, ApiError> {
     let started = Instant::now();
     let mut args: Vec<String> = vec![
@@ -118,6 +122,10 @@ fn grep_with_rg(
     if hide_ds_store {
         args.push("--glob".into());
         args.push("!**/.DS_Store".into());
+    }
+    if !use_gitignore {
+        args.push("--no-ignore-vcs".into());
+        args.push("--no-ignore-global".into());
     }
     args.push("--".into());
     args.push(query.to_string());
@@ -221,6 +229,7 @@ fn grep_fallback(
     regex: bool,
     case_sensitive: bool,
     hide_ds_store: bool,
+    use_gitignore: bool,
     started: Instant,
 ) -> ApiResult<GrepResponse> {
     let pattern = if regex {
@@ -243,16 +252,23 @@ fn grep_fallback(
     let mut total = 0usize;
     let mut truncated = false;
 
-    for entry in walkdir::WalkDir::new(root)
+    let root_owned = root.to_path_buf();
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
+        .hidden(false)
         .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| {
-            let rel = relative(root, entry.path());
+        .git_ignore(use_gitignore)
+        .git_global(use_gitignore)
+        .git_exclude(use_gitignore)
+        .parents(true)
+        .require_git(true)
+        .filter_entry(move |entry| {
+            let rel = relative(&root_owned, entry.path());
             entry.depth() == 0 || !is_skipped(&rel, hide_ds_store)
-        })
-        .flatten()
-    {
-        if !entry.file_type().is_file() {
+        });
+
+    for entry in builder.build().flatten() {
+        if !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) {
             continue;
         }
         let metadata = match entry.metadata() {
@@ -337,14 +353,36 @@ mod tests {
         fs::write(base.join("docs/.DS_Store"), "mermaid\n").unwrap();
 
         let hidden =
-            grep_fallback(&base, "mermaid", false, false, true, Instant::now()).unwrap();
+            grep_fallback(&base, "mermaid", false, false, true, true, Instant::now()).unwrap();
         assert_eq!(hidden.files.len(), 1);
         assert_eq!(hidden.files[0].path, "docs/a.md");
         assert_eq!(hidden.files[0].matches[0].line, 2);
 
         let shown =
-            grep_fallback(&base, "mermaid", false, false, false, Instant::now()).unwrap();
+            grep_fallback(&base, "mermaid", false, false, false, true, Instant::now()).unwrap();
         assert_eq!(shown.files.len(), 2);
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn fallback_skips_gitignored_folders() {
+        let base = std::env::temp_dir().join(format!("mdlite-grep-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(base.join(".git")).unwrap();
+        fs::write(base.join(".gitignore"), "temp/\n").unwrap();
+        fs::create_dir_all(base.join("docs")).unwrap();
+        fs::create_dir_all(base.join("temp/checkout")).unwrap();
+        fs::write(base.join("docs/a.md"), "mermaid here\n").unwrap();
+        fs::write(base.join("temp/checkout/b.md"), "mermaid there\n").unwrap();
+
+        let found =
+            grep_fallback(&base, "mermaid", false, false, true, true, Instant::now()).unwrap();
+        assert_eq!(found.files.len(), 1);
+        assert_eq!(found.files[0].path, "docs/a.md");
+
+        let unfiltered =
+            grep_fallback(&base, "mermaid", false, false, true, false, Instant::now()).unwrap();
+        assert_eq!(unfiltered.files.len(), 2);
 
         fs::remove_dir_all(&base).ok();
     }

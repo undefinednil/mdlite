@@ -910,6 +910,40 @@ export function SettingsView({
                     <span className="switch-track" />
                   </label>
                 </div>
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">{t('Use .gitignore in the file tree')}</div>
+                    <p className="setting-help">{t('Hide files and folders covered by .gitignore in the sidebar tree. Off by default, so every file in the folder stays visible.')}</p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label={t('Use .gitignore in the file tree')}
+                      checked={draft.treeUseGitignore}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, treeUseGitignore: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-copy">
+                    <div className="setting-title">{t('Use .gitignore in search')}</div>
+                    <p className="setting-help">{t('Skip files and folders covered by .gitignore in the fuzzy file finder and content search.')}</p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      aria-label={t('Use .gitignore in search')}
+                      checked={draft.searchUseGitignore}
+                      onChange={(event) =>
+                        update((current) => ({ ...current, searchUseGitignore: event.target.checked }))
+                      }
+                    />
+                    <span className="switch-track" />
+                  </label>
+                </div>
               </div>
             </section>
 

@@ -7,6 +7,7 @@ import {
   collectFolders,
   collectPaths,
   defaultSortDirection,
+  filterIgnored,
   findNode,
   flattenTree,
   isFolderOpen,
@@ -159,6 +160,27 @@ test('walks the tree to collect files, folders and every path', () => {
   const visited: string[] = []
   walkTree(tree, (entry, depth) => visited.push(`${depth}:${entry.name}`))
   assert.deepEqual(visited, ['0:docs', '1:guide.md', '1:deep', '0:root.md'])
+})
+
+test('drops gitignored entries and keeps the folders around them', () => {
+  const tree = [
+    node('docs', 'dir', {
+      children: [
+        node('docs/keep.md', 'file'),
+        node('docs/drop.md', 'file', { ignored: true }),
+        node('docs/drafts', 'dir', { ignored: true, children: [node('docs/drafts/a.md', 'file')] }),
+      ],
+    }),
+    node('temp', 'dir', { ignored: true, children: [node('temp/checkout.md', 'file')] }),
+    node('root.md', 'file'),
+  ]
+
+  const shown = filterIgnored(tree)
+  assert.deepEqual(
+    shown.map((entry) => entry.name),
+    ['docs', 'root.md'],
+  )
+  assert.deepEqual(collectFiles(shown), [relPath('docs/keep.md'), relPath('root.md')])
 })
 
 test('a filtered tree starts open and follows the collapsed set', () => {

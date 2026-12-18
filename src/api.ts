@@ -108,7 +108,7 @@ export interface RootsResult {
 export interface RootApi {
   rootId: string
   rootPath: AbsPath
-  tree(): Promise<{ nodes: TreeNode[] }>
+  tree(): Promise<{ nodes: TreeNode[]; truncated: boolean }>
   read(path: RelPath): Promise<FileDoc>
   save(
     path: RelPath,
@@ -235,9 +235,10 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
     return {
       rootId,
       rootPath,
-      tree: async () => ({
-        nodes: brandTreeNodes(await call<TreeNode[]>('tree', { rootId })),
-      }),
+      tree: async () => {
+        const result = await call<{ nodes: TreeNode[]; truncated?: boolean }>('tree', { rootId })
+        return { nodes: brandTreeNodes(result.nodes), truncated: Boolean(result.truncated) }
+      },
       read: (path: RelPath) =>
         call<FileDoc>('read_file', { rootId, path }).then(brandDoc),
       save: (path, content, mtime, size, hash, force = false) =>

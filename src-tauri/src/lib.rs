@@ -2,6 +2,7 @@ mod bundle;
 mod error;
 mod files;
 mod fonts;
+mod gitignore;
 mod paths;
 mod recent;
 mod search;
@@ -290,14 +291,27 @@ fn root_remove(app: AppHandle, state: State<'_, AppState>, id: String) -> ApiRes
     Ok(RootsResponse { roots, active })
 }
 
+#[derive(Serialize)]
+struct TreeResponse {
+    nodes: Vec<TreeNode>,
+    truncated: bool,
+}
+
 #[tauri::command(async)]
-fn tree(state: State<'_, AppState>, root_id: String) -> ApiResult<Vec<TreeNode>> {
+fn tree(state: State<'_, AppState>, root_id: String) -> ApiResult<TreeResponse> {
     let root = root_of(&state, &root_id)?;
     if !root.is_dir() {
         return Err(ApiError::bad_request("root folder is not available"));
     }
-    let hide_ds_store = state.settings()?.hide_ds_store;
-    Ok(tree::build_tree(&root, hide_ds_store))
+    let settings = state.settings()?;
+    // Skipping ignored entries during the walk keeps them from spending the
+    // entry budget, but only when both readers of the tree hide them anyway.
+    let skip_ignored = settings.tree_use_gitignore && settings.search_use_gitignore;
+    let built = tree::build_tree(&root, settings.hide_ds_store, skip_ignored);
+    Ok(TreeResponse {
+        nodes: built.nodes,
+        truncated: built.truncated,
+    })
 }
 
 #[tauri::command(async)]
@@ -408,12 +422,14 @@ fn search_grep(
     regex: Option<bool>,
     case_sensitive: Option<bool>,
 ) -> ApiResult<GrepResponse> {
+    let settings = state.settings()?;
     search::grep(
         &root_of(&state, &root_id)?,
         &query,
         regex.unwrap_or(false),
         case_sensitive.unwrap_or(false),
-        state.settings()?.hide_ds_store,
+        settings.hide_ds_store,
+        settings.search_use_gitignore,
     )
 }
 

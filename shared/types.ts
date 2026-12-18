@@ -13,6 +13,8 @@ export interface TreeNode {
   size: number
   mtime: number
   children?: TreeNode[]
+  /** Set when a `.gitignore` rule covers this entry or a parent folder. */
+  ignored?: boolean
 }
 
 export interface FileDoc {
@@ -106,6 +108,8 @@ export interface AppSettings {
   showModeToggle: boolean
   showPenButton: boolean
   hideDsStore: boolean
+  treeUseGitignore: boolean
+  searchUseGitignore: boolean
   pdfThumbnails: boolean
   language: Locale
   fontFamily: string

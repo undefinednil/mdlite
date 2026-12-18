@@ -57,6 +57,9 @@ pub struct AppSettings {
     pub show_mode_toggle: bool,
     pub show_pen_button: bool,
     pub hide_ds_store: bool,
+    pub tree_use_gitignore: bool,
+    #[serde(default = "default_true")]
+    pub search_use_gitignore: bool,
     pub pdf_thumbnails: bool,
     pub language: String,
     pub font_family: String,
@@ -92,6 +95,8 @@ impl Default for AppSettings {
             show_mode_toggle: true,
             show_pen_button: true,
             hide_ds_store: true,
+            tree_use_gitignore: false,
+            search_use_gitignore: true,
             pdf_thumbnails: true,
             language: "en".to_string(),
             font_family: String::new(),
@@ -361,6 +366,8 @@ mod tests {
         assert!(settings.show_mode_toggle);
         assert!(settings.show_pen_button);
         assert!(settings.hide_ds_store);
+        assert!(!settings.tree_use_gitignore);
+        assert!(settings.search_use_gitignore);
         assert!(settings.pdf_thumbnails);
         assert_eq!(settings.language, "en");
         assert_eq!(settings.font_family, "");

@@ -23,6 +23,8 @@ export const defaultAppSettings: AppSettings = {
   showModeToggle: true,
   showPenButton: true,
   hideDsStore: true,
+  treeUseGitignore: false,
+  searchUseGitignore: true,
   pdfThumbnails: true,
   language: 'en',
   fontFamily: '',

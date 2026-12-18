@@ -572,6 +572,8 @@ mod tests {
         assert!(config.settings.shortcuts.is_empty());
         assert_eq!(config.settings.diagram_max_height, 80);
         assert!(config.settings.hide_ds_store);
+        assert!(!config.settings.tree_use_gitignore);
+        assert!(config.settings.search_use_gitignore);
         assert!(config.settings.pdf_thumbnails);
     }
 
@@ -603,6 +605,8 @@ mod tests {
         assert!(config.settings.tabs_enabled);
         assert!(!config.settings.tab_limit);
         assert!(config.settings.hide_ds_store);
+        assert!(!config.settings.tree_use_gitignore);
+        assert!(config.settings.search_use_gitignore);
         assert!(config.settings.pdf_thumbnails);
         assert_eq!(
             config.settings.shortcuts.get("app.recentFiles").unwrap(),

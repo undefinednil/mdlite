@@ -380,6 +380,12 @@ button {
   color: #166534;
 }
 
+.tree-cap {
+  font-weight: 600;
+  color: var(--fg-dim);
+  white-space: nowrap;
+}
+
 .tree-status {
   overflow: hidden;
   text-overflow: ellipsis;

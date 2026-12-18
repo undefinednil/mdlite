@@ -26,7 +26,8 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | Single instance | `tauri-plugin-single-instance` | 2 | Hands an OS-opened file to the running window |
 | Backend | Rust | 2021 edition, 1.77+ | Files, search, watching, config |
 | File watching | notify | 8 | Cross-platform filesystem events |
-| Directory walking | walkdir | 2 | Built-in search fallback |
+| File matching | fzf | 0.5 | Fuzzy ranking for the file finder |
+| Directory walking | walkdir / ignore | 2 / 0.4 | Bundle walk; gitignore-aware search fallback |
 | Regex | regex | 1 | Regex search without an external process |
 | Serialization | serde / serde_json | 1 | IPC payloads and the roots config |
 | Zip | zip | 4 | `.mdlite` export and import |
@@ -67,7 +68,7 @@ The Rust side exposes 30 commands. Most filesystem work runs as async commands o
 - Typed Vim settings in the app config: leader, the two clipboard switches (both true by default), line numbers, indentation, search and remaps.
 - Opening a file in the operating system's default app, and saving a temporary file back to its origin or wherever the user chooses.
 
-The heavy dependencies are deliberate: `notify` gives one watcher across macOS and Windows, `walkdir` keeps the fallback search simple, `regex` validates and runs patterns without spawning another process, and `zip` keeps `.mdlite` bundles as ordinary zips. `serde` keeps the IPC payloads typed on both sides. `pdfjs-dist` and its worker are loaded only when a PDF opens, so the main bundle stays small.
+The heavy dependencies are deliberate: `notify` gives one watcher across macOS and Windows, `ignore` supplies the same `.gitignore` matching the search uses, `walkdir` keeps the bundle walk simple, `regex` validates and runs patterns without spawning another process, and `zip` keeps `.mdlite` bundles as ordinary zips. `fzf` owns the file-finder ranking instead of a hand-written matcher. `serde` keeps the IPC payloads typed on both sides. `pdfjs-dist` and its worker are loaded only when a PDF opens, so the main bundle stays small.
 
 ## Build and release
 

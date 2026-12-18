@@ -16,6 +16,7 @@ export type PaletteMode = 'files' | 'content'
 export interface PaletteRoot {
   root: RootEntry
   files: RelPath[]
+  truncated: boolean
 }
 
 interface Props {
@@ -285,6 +286,9 @@ export function Palette({ mode, roots, onClose, onOpenFile }: Props) {
 
         <div className="palette-results" ref={listRef} role="listbox" aria-label={title}>
           {mode === 'files' && entries.length === 0 && <div className="palette-empty">{t('No files')}</div>}
+          {mode === 'files' && roots.some((entry) => entry.truncated) && (
+            <div className="palette-note">{t('File list stops at 20,000 entries')}</div>
+          )}
 
           {mode === 'files' &&
             entries.map((entry, index) => {

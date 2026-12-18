@@ -1,3 +1,5 @@
+import { Fzf } from 'fzf'
+
 export interface FuzzyMatch {
   score: number
   indices: number[]
@@ -9,75 +11,31 @@ export interface RankedFuzzy<T> {
   indices: number[]
 }
 
-const BOUNDARY = new Set(['/', '-', '_', '.', ' ', '(', ')', '[', ']'])
-
 // A hit in the file name is worth more than the same hit in a folder name.
 const BASENAME_BONUS = 16
 
-function align(query: string, target: string, direction: 1 | -1): FuzzyMatch | null {
-  const indices: number[] = []
-  let cursor = direction === 1 ? 0 : target.length - 1
-  let score = 0
-  let streak = 0
-  let previous = -1
+const baseOptions = { casing: 'case-insensitive' as const, sort: false as const }
 
-  for (
-    let qi = direction === 1 ? 0 : query.length - 1;
-    qi >= 0 && qi < query.length;
-    qi += direction
-  ) {
-    const ch = query[qi]!
-    if (ch === ' ') continue
+/** Spaces in a query are ignored, so "note pad" matches "notepad.md". */
+function queryText(query: string): string {
+  return query.trim().replace(/\s+/g, '')
+}
 
-    let found = -1
-    for (let i = cursor; i >= 0 && i < target.length; i += direction) {
-      if (target[i] === ch) {
-        found = i
-        break
-      }
-    }
-    if (found === -1) return null
+function basenameStart(target: string): number {
+  return target.lastIndexOf('/') + 1
+}
 
-    streak = previous !== -1 && found === previous + direction ? streak + 1 : 0
-    score += 16 + streak * 10
-    const before = found === 0 ? '/' : target[found - 1]!
-    if (BOUNDARY.has(before)) score += 12
-    if (found === 0) score += 8
-
-    indices.push(found)
-    previous = found
-    cursor = found + direction
-  }
-
-  indices.sort((a, b) => a - b)
-  score -= Math.floor(target.length / 10)
-  score -= Math.floor(indices[indices.length - 1]! / 8)
-  return { score, indices }
+function ascending(positions: Set<number>, offset = 0): number[] {
+  return [...positions].sort((a, b) => a - b).map((index) => index + offset)
 }
 
 export function fuzzyMatch(query: string, target: string): FuzzyMatch | null {
-  const q = query.trim().toLowerCase()
+  const q = queryText(query)
   if (!q) return { score: 0, indices: [] }
 
-  const t = target.toLowerCase()
-  // Greedy from the left takes the first usable characters; greedy from the
-  // right finds the tightest run near the end. Keep whichever scores higher.
-  const forward = align(q, t, 1)
-  const backward = align(q, t, -1)
-  if (!forward) return backward
-  if (!backward) return forward
-  return backward.score > forward.score ? backward : forward
-}
-
-function bestMatch(query: string, target: string): FuzzyMatch | null {
-  const whole = fuzzyMatch(query, target)
-  const start = target.lastIndexOf('/') + 1
-  const name = fuzzyMatch(query, target.slice(start))
-  if (!name) return whole
-  name.indices = name.indices.map((index) => index + start)
-  name.score += BASENAME_BONUS
-  if (!whole || name.score > whole.score) return name
-  return whole
+  const [found] = new Fzf([target], baseOptions).find(q)
+  if (!found) return null
+  return { score: found.score, indices: ascending(found.positions) }
 }
 
 export function rankFuzzy<T>(
@@ -86,19 +44,39 @@ export function rankFuzzy<T>(
   text: (item: T) => string,
   limit = 60,
 ): RankedFuzzy<T>[] {
-  if (!query.trim()) {
+  const q = queryText(query)
+  if (!q) {
     return items.slice(0, limit).map((item) => ({ item, score: 0, indices: [] }))
   }
 
-  const ranked: (RankedFuzzy<T> & { text: string })[] = []
-  for (const item of items) {
-    const target = text(item)
-    const match = bestMatch(query, target)
-    if (match) ranked.push({ item, text: target, score: match.score, indices: match.indices })
+  const entries = items.map((item) => ({ item, target: text(item) }))
+  const best = new Map<(typeof entries)[number], FuzzyMatch>()
+
+  for (const result of new Fzf(entries, { ...baseOptions, selector: (entry) => entry.target }).find(q)) {
+    best.set(result.item, { score: result.score, indices: ascending(result.positions) })
   }
+  for (const result of new Fzf(entries, {
+    ...baseOptions,
+    selector: (entry) => entry.target.slice(basenameStart(entry.target)),
+  }).find(q)) {
+    const entry = result.item
+    const name = {
+      score: result.score + BASENAME_BONUS,
+      indices: ascending(result.positions, basenameStart(entry.target)),
+    }
+    const whole = best.get(entry)
+    if (!whole || name.score > whole.score) best.set(entry, name)
+  }
+
+  const ranked = [...best.entries()].map(([entry, match]) => ({
+    item: entry.item,
+    target: entry.target,
+    score: match.score,
+    indices: match.indices,
+  }))
   ranked.sort(
     (a, b) =>
-      b.score - a.score || a.text.length - b.text.length || a.text.localeCompare(b.text),
+      b.score - a.score || a.target.length - b.target.length || a.target.localeCompare(b.target),
   )
   return ranked.slice(0, limit).map(({ item, score, indices }) => ({ item, score, indices }))
 }

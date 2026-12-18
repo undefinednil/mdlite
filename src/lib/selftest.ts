@@ -36,7 +36,9 @@ export async function runSelfTest(): Promise<void> {
     rootId,
   }))
 
-  const tree = await rootApi.tree().catch(() => ({ nodes: [] as TreeNode[] }))
+  const tree = await rootApi
+    .tree()
+    .catch(() => ({ nodes: [] as TreeNode[], truncated: false }))
   await check('tree', async () => ({ rootEntries: tree.nodes.length }))
 
   const target = collectFiles(tree.nodes)[0] ?? null

@@ -76,7 +76,7 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 **Fix:**
 
 - Search covers every root shown in the tree with its Search switch on, and skips the app's ignore list. Dot files are searched.
-- `rg` also respects `.gitignore` and `.ignore` files because `--no-ignore` is not passed. A file ignored there is skipped even when it is inside the root. The built-in fallback uses only the app's ignore list, so results can differ.
+- `rg` respects `.gitignore` and `.ignore` files because `--no-ignore` is not passed. A file ignored there is skipped even when it is inside the root while **Use .gitignore in search** (on by default) is on. Turn it off in Settings → Editor to include gitignored files in search; `rg` then runs with `--no-ignore-vcs`. The built-in fallback applies the same rules, so both paths skip the same gitignored paths inside a git repository.
 - Search is case-insensitive by default in both substring and regex modes. The regex toggle does not change case handling.
 - The built-in fallback reads files up to 2 MB and skips files that are not valid UTF-8. Install `rg` (ripgrep) for full coverage and speed.
 - Results stop at the caps in [Features: Limits](features.md#limits); narrow the query if the result is truncated.
@@ -91,8 +91,9 @@ Switching files or folders, opening Settings or the trash, toggling or removing 
 
 - Deleted items live in `<root>/.mdlite-trash`. They keep their original name; `-<timestamp>` is appended only when the name is already taken. Use the Trash button in the sidebar to browse, restore or permanently delete them.
 - Dot files and dot folders are shown. Files named `.DS_Store` are hidden by default; turn off Settings → Editor → **Hide .DS_Store** to show them. The build and trash folders are skipped wherever they appear: `.git`, `node_modules`, `.obsidian`, `.trash`, `.cache`, `dist` and `.mdlite-trash`.
+- Inside a git repository, `.gitignore` rules hide matching paths from the file finder and content search by default (**Use .gitignore in search**). The sidebar tree keeps showing them unless **Use .gitignore in the file tree** is turned on.
 - Symlinks are not followed.
-- The tree stops at 20,000 entries. See [Features: Limits](features.md#limits).
+- The tree stops at 20,000 entries. It walks level by level with each folder sorted by name, so the budget goes to shallow entries first and one deep folder cannot push the rest of the root out. When the cap cuts entries, the sidebar footer and file finder show "Showing the first 20,000 entries". See [Features: Limits](features.md#limits).
 
 ## Rename, move or restore says "target already exists"
 

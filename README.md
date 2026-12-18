@@ -37,6 +37,7 @@ The Rust process owns the filesystem; the webview only renders the UI.
 ```
 src-tauri/            Rust backend
   src/paths.rs        path jail and ignore rules
+  src/gitignore.rs    enclosing-repo .gitignore rules for the tree walk
   src/tree.rs         directory walk with sizes and mtimes
   src/files.rs        read, write with mtime conflict, trash, uploads
   src/search.rs       ripgrep wrapper plus a pure-Rust fallback

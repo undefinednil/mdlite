@@ -20,6 +20,21 @@ test('ignores spaces in the query', () => {
   assert.deepEqual(fuzzyMatch('note pad', 'notepad.md')?.indices, [0, 1, 2, 3, 4, 5, 6])
 })
 
+test('matches a contiguous file name run instead of scattered letters earlier in the path', () => {
+  assert.deepEqual(
+    fuzzyMatch('one', 'docs/reception/one-invitation-per-event/tasks.md')?.indices,
+    [15, 16, 17],
+  )
+  assert.deepEqual(
+    ranks('one', [
+      'docs/reception/other.md',
+      'docs/reception/one-invitation-per-event/tasks.md',
+      'docs/tooling/ck-new-chat/temp/old_short.md',
+    ]).slice(0, 1),
+    ['docs/reception/one-invitation-per-event/tasks.md'],
+  )
+})
+
 test('takes the tight run in the file name instead of the first usable characters', () => {
   assert.deepEqual(fuzzyMatch('todo', 'projects/2026/q4/work/todo.md')?.indices, [22, 23, 24, 25])
   assert.deepEqual(fuzzyMatch('setup', 'guides/install/setup.md')?.indices, [15, 16, 17, 18, 19])

@@ -64,6 +64,7 @@ function inSizeBucket(size: number, bucket: SizeBucket): boolean {
 export interface RootTree {
   root: RootEntry
   nodes: TreeNode[]
+  truncated: boolean
 }
 
 interface Row {
@@ -1113,6 +1114,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
     : []
 
   const activeDropTarget = dropTarget ?? nativeDropTarget ?? null
+  const truncated = roots.some((entry) => entry.truncated)
 
   return (
     <div className="tree">
@@ -1359,6 +1361,9 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
       </div>
 
       <div className="tree-footer">
+        {truncated && (
+          <span className="tree-cap">{t('Showing the first 20,000 entries')}</span>
+        )}
         {marked.size > 0 && <span className="tree-sel">{marked.size} selected · d to delete</span>}
         {clipboard && (
           <span className={`tree-clip ${clipboard.mode}`}>

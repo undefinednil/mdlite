@@ -66,6 +66,23 @@ export function walkTree(
   }
 }
 
+/**
+ * Drop entries covered by a `.gitignore` rule. Rust marks every descendant of
+ * an ignored folder, so checking each node is enough.
+ */
+export function filterIgnored(nodes: readonly TreeNode[]): TreeNode[] {
+  const out: TreeNode[] = []
+  for (const node of nodes) {
+    if (node.ignored) continue
+    if (node.type === 'dir' && node.children) {
+      out.push({ ...node, children: filterIgnored(node.children) })
+    } else {
+      out.push(node)
+    }
+  }
+  return out
+}
+
 export function collectFiles(nodes: readonly TreeNode[]): RelPath[] {
   const out: RelPath[] = []
   walkTree(nodes, (node) => {
