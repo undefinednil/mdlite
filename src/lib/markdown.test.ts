@@ -37,6 +37,7 @@ const {
   resetMaximizedDiagramZoom,
   stepDiagramZoom,
   stepMaximizedDiagramZoom,
+  toggleTaskInSource,
   wheelDiagramZoom,
   wheelMaximizedDiagramZoom,
 } = await import('./markdown')
@@ -69,6 +70,109 @@ function tableRoot(path: string): { root: HTMLElement; table: HTMLTableElement }
 function colWidths(table: HTMLTableElement): string[] {
   return Array.from(table.querySelectorAll('col')).map((col) => (col as HTMLElement).style.width)
 }
+
+test('a task list marker becomes a disabled checkbox', () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('- [ ] todo\n- [x] done\n- [X] done too\n- plain\n')
+
+  const items = Array.from(root.querySelectorAll('li'))
+  const boxes = Array.from(root.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"]'))
+
+  assert.equal(boxes.length, 3)
+  assert.deepEqual(
+    boxes.map((box) => box.checked),
+    [false, true, true],
+  )
+  assert.equal(
+    boxes.some((box) => !box.disabled),
+    false,
+  )
+  assert.deepEqual(
+    items.map((item) => item.className),
+    ['task-list-item', 'task-list-item', 'task-list-item', ''],
+  )
+  assert.equal(root.textContent?.includes('['), false)
+})
+
+test('a checkbox needs a list item and keeps the text after it', () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown(
+    '[ ] not a task\n\n1. [x] ordered\n2. plain\n\n- [ ] [note](other.md)\n- [ ]\n',
+  )
+
+  assert.equal(root.querySelectorAll('input[type="checkbox"]').length, 3)
+  assert.equal(root.querySelector('.task-list-item > a')?.textContent, 'note')
+  assert.equal(root.querySelector('p')?.textContent, '[ ] not a task')
+  assert.equal(
+    Array.from(root.querySelectorAll('li')).some((item) => item.textContent?.includes('[')),
+    false,
+  )
+})
+
+test('a click writes the toggled marker back to the source', () => {
+  const source = '![shot](pic.png){width=120}\n\n- [ ] first\n- [x] second\n- [X] third\n'
+  assert.equal(
+    toggleTaskInSource(source, 0),
+    '![shot](pic.png){width=120}\n\n- [x] first\n- [x] second\n- [X] third\n',
+  )
+  assert.equal(
+    toggleTaskInSource(source, 1),
+    '![shot](pic.png){width=120}\n\n- [ ] first\n- [ ] second\n- [X] third\n',
+  )
+  assert.equal(
+    toggleTaskInSource(source, 2),
+    '![shot](pic.png){width=120}\n\n- [ ] first\n- [x] second\n- [ ] third\n',
+  )
+  assert.equal(toggleTaskInSource(source, 3), null)
+})
+
+test('a marker in a code fence is text and a quoted list is a task', () => {
+  const source = '```\n- [ ] code\n```\n\n> - [ ] quoted\n\n- [ ] real\n'
+  assert.equal(
+    toggleTaskInSource(source, 0),
+    '```\n- [ ] code\n```\n\n> - [x] quoted\n\n- [ ] real\n',
+  )
+  assert.equal(
+    toggleTaskInSource(source, 1),
+    '```\n- [ ] code\n```\n\n> - [ ] quoted\n\n- [x] real\n',
+  )
+})
+
+test('a nested task item maps to its own line', () => {
+  const source = '- parent\n  - [ ] child\n'
+  assert.equal(toggleTaskInSource(source, 0), '- parent\n  - [x] child\n')
+})
+
+test('a rendered box writes the source back on a click', async () => {
+  const source = '![shot](pic.png){width=120}\n\n- [ ] first\n- [x] second\n'
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown(source)
+  let next = ''
+  await enhance(root, relPath('notes/tasks.md'), {
+    source,
+    onSourceChange: (value) => {
+      next = value
+    },
+  })
+
+  const boxes = Array.from(root.querySelectorAll<HTMLInputElement>('input[data-task-index]'))
+  assert.equal(boxes.length, 2)
+  assert.deepEqual(
+    boxes.map((box) => box.disabled),
+    [false, false],
+  )
+  assert.equal(boxes[0]?.getAttribute('aria-label'), 'first')
+
+  boxes[1]?.click()
+  assert.equal(next, '![shot](pic.png){width=120}\n\n- [ ] first\n- [ ] second\n')
+})
+
+test('a box stays disabled where a click cannot write', async () => {
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown('- [ ] todo\n')
+  await enhance(root, relPath('notes/tasks.md'))
+  assert.equal((root.querySelector('input[data-task-index]') as HTMLInputElement).disabled, true)
+})
 
 test('external links open outside the app and note links keep the in-app path', async () => {
   const root = document.createElement('div')

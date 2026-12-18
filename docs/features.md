@@ -46,6 +46,7 @@ Markdown rendering includes:
 - A drag handle on images. Dragging writes `{width=N}` after the image in the Markdown source.
 - Tables fill the text column. Columns start at the width their content needs, keep their share when the app zooms or the window resizes, and can be dragged by their header edges; dragging trades width with the neighbouring column. Widths are remembered per file on that machine and follow a rename or move; they are removed when the note is deleted or loses the table. The handles also work with the arrow keys when focused.
 - Video files embedded in Markdown render with playback controls.
+- Task list items: `- [ ]`, `- [x]` and `- [X]` show a checkbox before the text, ticked when the marker is `x` or `X`. Clicking a box flips that marker in the note between `[ ]` and `[x]`, and the note counts as unsaved until you save it.
 - Search-term highlighting that clears a moment after you jump into a file from content search.
 
 Editing uses CodeMirror 6 with:

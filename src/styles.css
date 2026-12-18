@@ -1763,6 +1763,71 @@ button {
   color: var(--fg-muted);
 }
 
+.markdown .task-list-item {
+  list-style: none;
+  /* Pull the item back by the list padding so the box sits on the text edge,
+     then hang the box in a 24px indent: 16px box + 8px gap. */
+  margin-left: -1.5em;
+  padding-left: 24px;
+  text-indent: -24px;
+}
+
+/* The negative text indent is inherited, so only the box line may hang. */
+.markdown .task-list-item > :not(:first-child),
+.markdown .task-list-item :is(ul, ol, pre, blockquote, table, div) {
+  text-indent: 0;
+}
+
+.markdown input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background-color: var(--bg);
+  vertical-align: middle;
+  /* middle centres on the x-height band, which reads low next to a capital;
+     -1px lifts it to the cap-height centre. */
+  position: relative;
+  top: -1px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.markdown input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.9 8.4 6.7 11.2 12.1 5.8' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+}
+
+.markdown input[type='checkbox']:not(:disabled):hover {
+  border-color: var(--accent);
+}
+
+.markdown input[type='checkbox']:checked:not(:disabled):hover {
+  border-color: var(--accent-strong);
+  background-color: var(--accent-strong);
+}
+
+.markdown input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.markdown input[type='checkbox']:disabled {
+  opacity: 0.5;
+}
+
+.markdown input[data-task-index]:enabled {
+  cursor: pointer;
+}
+
 .markdown blockquote {
   margin: 1em 0;
   padding: 0.3em 1em;
@@ -2069,10 +2134,6 @@ button {
   flex: none;
   margin: auto;
   max-width: none;
-}
-
-.markdown input[type='checkbox'] {
-  margin-right: 0.4em;
 }
 
 ::-webkit-scrollbar {

@@ -1,6 +1,7 @@
 import { t } from './i18n'
 import DOMPurify from 'dompurify'
 import MarkdownIt from 'markdown-it'
+import type { Env } from 'markdown-it'
 import type { Highlighter } from 'shiki'
 import type { RelPath } from '../../shared/types'
 import { resolveRelative } from './paths'
@@ -8,6 +9,65 @@ import { pruneTableWidths, readTableWidths, writeTableWidths } from './tableStor
 import { normalizeWidths, resizeColumns } from './tableWidths'
 
 const md = new MarkdownIt({ html: true, linkify: true, breaks: true, typographer: false })
+
+const TASK_MARKER = /^\[([ xX])\](?:[ \t]+|$)/
+const TASK_MARKER_AT = /^\[[ xX]\]$/
+
+/** Start offset of every line in `source`. */
+function lineStarts(source: string): number[] {
+  const starts = [0]
+  for (let index = 0; index < source.length; index++) {
+    if (source.charCodeAt(index) === 10) starts.push(index + 1)
+  }
+  return starts
+}
+
+/**
+ * Where a task marker sits in the source. The item's first paragraph starts on
+ * `map[0]`, and the marker is the first `[ ]` or `[x]` on that line, because the
+ * bullet and any quote prefix cannot hold one.
+ */
+function markerOffset(
+  source: string,
+  starts: number[],
+  line: number | undefined,
+  mark: string,
+): number {
+  if (line === undefined || line < 0 || line >= starts.length) return -1
+  const from = starts[line]!
+  const to = starts[line + 1] ?? source.length
+  const found = source.slice(from, to).indexOf(`[${mark}]`)
+  return found === -1 ? -1 : from + found
+}
+
+/**
+ * GFM task lists. markdown-it has no rule for them, so a leading `[ ]`, `[x]` or
+ * `[X]` reaches the note as plain text. Each box carries its place among the
+ * note's task markers, and the source offset of every marker lands in
+ * `env.taskOffsets`, so a click can write the marker back.
+ */
+md.core.ruler.after('inline', 'task-list', (state) => {
+  const tokens = state.tokens
+  const starts = lineStarts(state.src)
+  const offsets: number[] = []
+  state.env.taskOffsets = offsets
+  for (let token = 2; token < tokens.length; token++) {
+    const inline = tokens[token]!
+    const item = tokens[token - 2]!
+    if (inline.type !== 'inline' || item.type !== 'list_item_open') continue
+    const lead = inline.children?.[0]
+    if (!lead || lead.type !== 'text') continue
+    const marker = TASK_MARKER.exec(lead.content)
+    if (!marker) continue
+    lead.content = lead.content.slice(marker[0].length)
+    const box = new state.Token('html_inline', '', 0)
+    const checked = marker[1] === ' ' ? '' : ' checked'
+    box.content = `<input type="checkbox" disabled data-task-index="${offsets.length}"${checked}>`
+    inline.children!.unshift(box)
+    item.attrJoin('class', 'task-list-item')
+    offsets.push(markerOffset(state.src, starts, inline.map?.[0], marker[1]!))
+  }
+})
 
 const LANGS = [
   'ts', 'tsx', 'js', 'jsx', 'json', 'jsonc', 'bash', 'sh', 'shell', 'go', 'php', 'yaml',
@@ -60,6 +120,26 @@ export function renderMarkdown(source: string): string {
       `<img src="${src}" alt="${alt.replace(/"/g, '&quot;')}" width="${width}" />`,
   )
   return DOMPurify.sanitize(md.render(expanded), SANITIZE_OPTIONS)
+}
+
+/**
+ * Flip the Nth task marker of `source`, where N is the index the renderer put on
+ * that box. The source is parsed again here, because the render parses the
+ * expanded text and its offsets would not point into the note. A missing or
+ * unreadable marker returns null and the caller leaves the note alone.
+ */
+export function toggleTaskInSource(source: string, index: number): string | null {
+  if (!Number.isInteger(index) || index < 0) return null
+  const env: Env = {}
+  md.parse(source, env)
+  const offsets = env.taskOffsets
+  if (!Array.isArray(offsets)) return null
+  const at = offsets[index]
+  if (typeof at !== 'number' || at < 0) return null
+  const marker = source.slice(at, at + 3)
+  if (!TASK_MARKER_AT.test(marker)) return null
+  const next = marker === '[ ]' ? '[x]' : '[ ]'
+  return source.slice(0, at) + next + source.slice(at + 3)
 }
 
 interface EnhanceOptions {
@@ -742,6 +822,31 @@ function attachImageResize(root: HTMLElement, source: string, onSourceChange?: (
   }
 }
 
+function attachTaskCheckboxes(
+  root: HTMLElement,
+  source: string,
+  onSourceChange?: (next: string) => void,
+) {
+  if (!onSourceChange) return
+
+  for (const box of Array.from(root.querySelectorAll<HTMLInputElement>('input[data-task-index]'))) {
+    if (box.dataset.mdTaskBound) continue
+    box.dataset.mdTaskBound = '1'
+    box.disabled = false
+    const label = box.closest('.task-list-item')?.textContent?.trim()
+    if (label) box.setAttribute('aria-label', label)
+    box.addEventListener('click', () => {
+      const next = toggleTaskInSource(source, Number(box.dataset.taskIndex))
+      if (next === null) {
+        // The source no longer holds this marker, so put the box back.
+        box.checked = !box.checked
+        return
+      }
+      onSourceChange(next)
+    })
+  }
+}
+
 function attachTableResize(root: HTMLElement, rootId: string, filePath: RelPath) {
   const tables = Array.from(root.querySelectorAll('table'))
   const fileKey = `${rootId}:${filePath}`
@@ -852,6 +957,7 @@ export async function enhance(root: HTMLElement, filePath: RelPath, options: Enh
 
   rewriteResources(root, filePath, options.rawUrl)
   attachImageResize(root, options.source ?? '', options.onSourceChange)
+  attachTaskCheckboxes(root, options.source ?? '', options.onSourceChange)
   attachTableResize(root, options.rootId ?? '', filePath)
   await highlightCode(root, isCancelled)
   if (isCancelled()) return
