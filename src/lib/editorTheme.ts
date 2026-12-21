@@ -48,6 +48,22 @@ export const editorTheme = EditorView.theme(
     },
     '.cm-cursor': { borderLeftColor: '#2563eb', borderLeftWidth: '2px' },
     '.cm-panels': { backgroundColor: '#f7f8fa', color: '#24292f' },
+    '.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+    '.cm-vim-panel': {
+      padding: '6px 12px',
+      fontFamily:
+        "var(--text-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
+      color: 'var(--fg-muted)',
+      minHeight: '32px',
+      alignItems: 'center',
+    },
+    '.cm-vim-panel input': {
+      fontFamily: 'inherit',
+      fontSize: 'inherit',
+      color: 'var(--fg)',
+      caretColor: 'var(--accent)',
+    },
+    '.cm-vim-message': { color: 'var(--fg-muted) !important' },
     '.cm-panels-top': {
       position: 'absolute',
       top: '8px',
@@ -134,8 +150,16 @@ export const editorTheme = EditorView.theme(
       background: 'var(--panel-alt)',
       color: 'var(--fg)',
     },
-    '.cm-fat-cursor': { background: '#2563eb33', outline: 'none' },
-    '&:not(.cm-focused) .cm-fat-cursor': { background: 'transparent', outline: '1px solid #2563eb44' },
+    '&.cm-editor.cm-focused .cm-fat-cursor': {
+      background: '#93c5fd',
+      color: '#24292f !important',
+      outline: 'none',
+    },
+    '&.cm-editor:not(.cm-focused) .cm-fat-cursor': {
+      background: 'transparent',
+      color: 'transparent !important',
+      outline: '1px solid #60a5fa',
+    },
     '.cm-searchMatch': { backgroundColor: '#fde68a' },
     '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#fbbf24' },
   },

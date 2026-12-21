@@ -116,6 +116,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `keyboard.test.ts` covers the app-level shortcut guard and which focus surface may run each app command.
 - `editorKeys.test.ts` covers editor key handling with `jsdom`.
 - `editorTheme.test.ts` covers the focused-editor outline with `jsdom`.
+- `languages.test.ts` covers Markdown fenced code language matching and loading.
 - `findInView.test.ts` covers reading-view find marking, clearing, the active match and the text range lookup used by the PDF find.
 - `mainZoom.test.ts` covers the main-area zoom steps, wheel, centred page layout and the zoom anchor.
 - `pdf.test.ts` covers the PDF fit scale, page rows, page jumps and page display sizes.

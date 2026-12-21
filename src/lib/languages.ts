@@ -1,8 +1,63 @@
-import { StreamLanguage } from '@codemirror/language'
+import {
+  LanguageDescription,
+  LanguageSupport,
+  StreamLanguage,
+  type Language,
+} from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 import { fileType } from './fileType'
 
 const cache = new Map<string, Promise<Extension>>()
+
+const FENCE_LANGUAGES: ReadonlyArray<{ key: string; name: string; alias: string[] }> = [
+  { key: 'ts', name: 'TypeScript', alias: ['ts', 'typescript'] },
+  { key: 'tsx', name: 'TSX', alias: ['tsx'] },
+  { key: 'js', name: 'JavaScript', alias: ['js', 'javascript'] },
+  { key: 'jsx', name: 'JSX', alias: ['jsx'] },
+  { key: 'json', name: 'JSON', alias: ['json', 'jsonc'] },
+  { key: 'sql', name: 'SQL', alias: ['sql'] },
+  { key: 'php', name: 'PHP', alias: ['php'] },
+  { key: 'python', name: 'Python', alias: ['python', 'py'] },
+  { key: 'html', name: 'HTML', alias: ['html', 'htm'] },
+  { key: 'css', name: 'CSS', alias: ['css', 'scss'] },
+  { key: 'xml', name: 'XML', alias: ['xml', 'svg'] },
+  { key: 'yaml', name: 'YAML', alias: ['yaml', 'yml'] },
+  { key: 'go', name: 'Go', alias: ['go', 'golang'] },
+  { key: 'bash', name: 'Shell', alias: ['bash', 'sh', 'shell', 'zsh'] },
+  { key: 'diff', name: 'Diff', alias: ['diff', 'patch'] },
+  { key: 'toml', name: 'TOML', alias: ['toml'] },
+  { key: 'ini', name: 'INI', alias: ['ini', 'properties'] },
+  { key: 'ruby', name: 'Ruby', alias: ['ruby', 'rb'] },
+  { key: 'swift', name: 'Swift', alias: ['swift'] },
+  { key: 'kotlin', name: 'Kotlin', alias: ['kotlin', 'kt'] },
+  { key: 'java', name: 'Java', alias: ['java'] },
+  { key: 'protobuf', name: 'Protobuf', alias: ['protobuf', 'proto'] },
+  { key: 'hcl', name: 'HCL', alias: ['hcl', 'terraform', 'tf'] },
+]
+
+function languageSupport(extension: Extension): LanguageSupport {
+  return extension instanceof LanguageSupport ? extension : new LanguageSupport(extension as Language)
+}
+
+let fenceLanguages: LanguageDescription[] | null = null
+
+/** Fenced code block languages inside Markdown, loaded on first use. */
+export function markdownFenceLanguages(): LanguageDescription[] {
+  if (!fenceLanguages) {
+    fenceLanguages = FENCE_LANGUAGES.map(({ key, name, alias }) =>
+      LanguageDescription.of({
+        name,
+        alias,
+        load: async () => {
+          const extension = await build(key)
+          if (!extension) throw new Error(`Language not available: ${key}`)
+          return languageSupport(extension)
+        },
+      }),
+    )
+  }
+  return fenceLanguages
+}
 
 function legacy(load: () => Promise<Record<string, unknown>>, name: string) {
   return load().then((mod) => StreamLanguage.define(mod[name] as never))
@@ -11,7 +66,9 @@ function legacy(load: () => Promise<Record<string, unknown>>, name: string) {
 function build(lang: string): Promise<Extension> | null {
   switch (lang) {
     case 'markdown':
-      return import('@codemirror/lang-markdown').then((m) => m.markdown())
+      return import('@codemirror/lang-markdown').then((m) =>
+        m.markdown({ codeLanguages: markdownFenceLanguages() }),
+      )
     case 'ts':
       return import('@codemirror/lang-javascript').then((m) => m.javascript({ typescript: true }))
     case 'tsx':

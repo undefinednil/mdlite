@@ -858,6 +858,16 @@ button {
   overflow-y: hidden;
 }
 
+.main-body.editor-body {
+  background: var(--panel);
+}
+
+.main-body.editor-body .main-zoom {
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
 .main-body.full {
   padding-left: 0;
   padding-right: 0;
@@ -1851,9 +1861,9 @@ button {
 }
 
 .markdown code {
-  background: #fdf1f2;
-  border: 1px solid #f7d6da;
-  color: #b31d28;
+  background: #fef4ee;
+  border: 1px solid #f2d7c8;
+  color: #a14d2f;
   border-radius: 4px;
   padding: 0.12em 0.36em;
   font-size: 0.88em;

@@ -189,7 +189,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the two clipboard switches (`vimD
 | `src/components/TrashView.tsx` | Trash browser, restore and permanent delete |
 | `src/lib/dialogs.ts` | Promise-based confirm, prompt, save and folder dialogs |
 | `src/lib/editorKeys.ts` | Tab handling, half-page scroll, page and screen-edge commands, and the per-view mapping router inside CodeMirror |
-| `src/lib/editorTheme.ts` | CodeMirror theme, including the focused-editor outline |
+| `src/lib/editorTheme.ts` | CodeMirror theme, including the focused-editor outline, Vim message bar and block cursor |
 | `src/lib/excalidrawScene.ts` | Excalidraw scene stamp used to skip writes on zoom, scroll and selection |
 | `src/lib/fakeApi.ts` | In-memory adapter that implements `Api` for tests |
 | `src/lib/fileType.ts` | One extension table: kind, editability, language, filter group, media, drop safety, icons and icon tones |
@@ -202,7 +202,7 @@ Editor settings are `vimEnabled`, `vimLeader`, the two clipboard switches (`vimD
 | `src/lib/findInView.ts` | Reading-view find marks, plus the range lookup used by the PDF find |
 | `src/lib/format.ts` | Shared size, date, deleted-at and recent-time text |
 | `src/lib/keyboard.ts` | App-level shortcut guard |
-| `src/lib/languages.ts` | Lazy CodeMirror language loaders |
+| `src/lib/languages.ts` | Lazy CodeMirror language loaders, including fenced code block languages inside Markdown |
 | `src/lib/lineEndings.ts` | LF normalization, the line ending a file uses, and re-applying it on save |
 | `src/lib/localStore.ts` | Root-scoped webview store for per-file data: wrapped entries, LRU metadata, count and byte caps, rename/move/sweep and root-id adoption |
 | `src/lib/bundleData.ts` | Collects the pen and table data for the files in a `.mdlite` export and restores it under the imported paths |

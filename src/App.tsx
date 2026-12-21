@@ -3084,7 +3084,7 @@ export default function App() {
         {!showSettings && !showTrash && !folderView && conflictBanner}
 
         <div
-          className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${fullMainWidth ? ' full' : ''}${findOpen ? ' find-open' : ''}`}
+          className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${showEditor ? ' editor-body' : ''}${fullMainWidth ? ' full' : ''}${findOpen ? ' find-open' : ''}`}
           ref={scrollRef}
           style={mainBodyStyle}
           tabIndex={-1}
