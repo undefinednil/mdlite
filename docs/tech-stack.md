@@ -34,7 +34,7 @@ The versions below are the ranges declared in `package.json` and `src-tauri/Carg
 | Encoding | base64 | 0.22 | Upload payloads from the webview |
 | IDs | uuid | 1 | Root folder identifiers |
 | Icon pipeline | sharp | 0.35 | Build-time image composition |
-| Static assets | vite-plugin-static-copy | 4.1 | Copies pdf.js CMaps and standard fonts into the build |
+| Static assets | vite-plugin-static-copy | 4.1 | Copies pdf.js CMaps, standard fonts, wasm decoders and ICC profiles into the build |
 | TypeScript runner | tsx | 4 | Runs the TypeScript test files and the icon script |
 | Test DOM | jsdom | 31 | DOM used by the editor-key tests |
 | Tauri CLI | `@tauri-apps/cli` | 2.13 | `dev` and `build` commands |

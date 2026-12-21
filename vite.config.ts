@@ -9,6 +9,10 @@ export default defineConfig({
       targets: [
         { src: 'node_modules/pdfjs-dist/cmaps/*', dest: 'pdfjs/cmaps', rename: { stripBase: true } },
         { src: 'node_modules/pdfjs-dist/standard_fonts/*', dest: 'pdfjs/standard_fonts', rename: { stripBase: true } },
+        // pdf.js decodes JBIG2 and JPEG 2000 images with wasm and reads ICC
+        // profiles for CMYK images; without these a scanned page draws empty.
+        { src: 'node_modules/pdfjs-dist/wasm/*', dest: 'pdfjs/wasm', rename: { stripBase: true } },
+        { src: 'node_modules/pdfjs-dist/iccs/*', dest: 'pdfjs/iccs', rename: { stripBase: true } },
       ],
     }),
   ],

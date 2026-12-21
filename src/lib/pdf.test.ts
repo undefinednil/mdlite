@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   fitPageScale,
   fitPdfScale,
+  pdfAssetUrls,
   pdfDisplaySize,
   pdfFitWidth,
   pdfRows,
@@ -69,4 +70,15 @@ test('scales a page in CSS px and never collapses it', () => {
     height: 800,
   })
   assert.deepEqual(pdfDisplaySize({ width: 1, height: 1 }, 0.0001), { width: 1, height: 1 })
+})
+
+test('pdf.js asset urls end in a slash under the app base', () => {
+  const urls = pdfAssetUrls('http://tauri.localhost/')
+  assert.deepEqual(urls, {
+    cMapUrl: 'http://tauri.localhost/pdfjs/cmaps/',
+    standardFontDataUrl: 'http://tauri.localhost/pdfjs/standard_fonts/',
+    wasmUrl: 'http://tauri.localhost/pdfjs/wasm/',
+    iccUrl: 'http://tauri.localhost/pdfjs/iccs/',
+  })
+  assert.equal(pdfAssetUrls('http://localhost:5173').wasmUrl, 'http://localhost:5173/pdfjs/wasm/')
 })

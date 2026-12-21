@@ -33,6 +33,7 @@ import {
   fitPdfScale,
   pdfDisplaySize,
   pdfFitWidth,
+  pdfAssetUrls,
   pdfRows,
   pdfRowStep,
   PDF_PAGE_GAP,
@@ -52,7 +53,6 @@ import { scrollTopAtRatio } from '../lib/scroll'
 GlobalWorkerOptions.workerSrc = workerUrl
 
 const MAX_PDF_BYTES = 200 * 1024 * 1024
-const assetBase = (): string => new URL('pdfjs/', document.baseURI).href
 
 interface Props {
   url: string
@@ -351,12 +351,10 @@ const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
           throw new Error(t('This PDF is larger than 200 MB and cannot be displayed.'))
         }
         if (cancelled) return
-        const base = assetBase()
         const loadingTask = getDocument({
           data,
-          cMapUrl: `${base}cmaps/`,
           cMapPacked: true,
-          standardFontDataUrl: `${base}standard_fonts/`,
+          ...pdfAssetUrls(document.baseURI),
         })
         task = loadingTask
         const pdf = await loadingTask.promise

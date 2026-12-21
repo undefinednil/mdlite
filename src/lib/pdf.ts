@@ -8,6 +8,32 @@ export const PDF_PAGE_MARGIN = 24
 /** Space between two pages. */
 export const PDF_PAGE_GAP = 16
 
+/** Where the build copies pdf.js's runtime assets, relative to the app base. */
+export const PDF_ASSET_PATH = 'pdfjs'
+
+export interface PdfAssetUrls {
+  cMapUrl: string
+  standardFontDataUrl: string
+  wasmUrl: string
+  iccUrl: string
+}
+
+/**
+ * The pdf.js asset directories, each ending in the slash its API requires.
+ * pdf.js ships no default for `wasmUrl` or `iccUrl`: a JBIG2 or JPEG 2000 scan
+ * decodes to nothing without them, and an ICC tagged CMYK image keeps no colours.
+ */
+export function pdfAssetUrls(base: string): PdfAssetUrls {
+  const root = base.endsWith('/') ? base : `${base}/`
+  const asset = (name: string) => `${root}${PDF_ASSET_PATH}/${name}/`
+  return {
+    cMapUrl: asset('cmaps'),
+    standardFontDataUrl: asset('standard_fonts'),
+    wasmUrl: asset('wasm'),
+    iccUrl: asset('iccs'),
+  }
+}
+
 /** CSS px per PDF point so the page fits the width available between the margins. */
 export function fitPdfScale(
   containerWidth: number,
