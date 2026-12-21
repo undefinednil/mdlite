@@ -211,11 +211,25 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
   await rootApi
     .save(relPath('prompt.txt'), 'prompt one\n', 0, 0, contentHash(''), true)
     .catch(() => undefined)
+  await rootApi
+    .save(relPath('list.md'), '- list one\n- list two\n', 0, 0, contentHash(''), true)
+    .catch(() => undefined)
+  const internalLinks = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="internal" href="note.md">note</a><script>window.addEventListener('load', function () { setTimeout(function () { document.getElementById('internal').click() }, 250) })</script></body></html>`
+  await rootApi
+    .save(relPath('links-internal.html'), internalLinks, 0, 0, contentHash(''), true)
+    .catch(() => undefined)
+  const externalLinks = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="external" href="https://example.com/e2e-link">external</a><script>window.addEventListener('load', function () { setTimeout(function () { document.getElementById('external').click() }, 250) })</script></body></html>`
+  await rootApi
+    .save(relPath('links-external.html'), externalLinks, 0, 0, contentHash(''), true)
+    .catch(() => undefined)
   await waitRow('long.md', 5000).catch(() => undefined)
   await waitRow('code.txt', 5000).catch(() => undefined)
   await waitRow('temp', 5000).catch(() => undefined)
   await waitRow('diagram.md', 5000).catch(() => undefined)
   await waitRow('prompt.txt', 5000).catch(() => undefined)
+  await waitRow('list.md', 5000).catch(() => undefined)
+  await waitRow('links-internal.html', 5000).catch(() => undefined)
+  await waitRow('links-external.html', 5000).catch(() => undefined)
 
   await record('roots.multiple', async () => {
     const roots = [...document.querySelectorAll<HTMLElement>('.tree-row[data-path=""]')]
@@ -319,6 +333,36 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(againInput, 'Escape')
     await waitGone('.palette')
     return 'root search toggles the finder results'
+  })
+
+  await record('sidebar.focus', async () => {
+    const tree = treeScroll()
+    const row = await waitRow('note.md')
+    row.click()
+    await waitForFileBody()
+    await wait(200)
+    if (!document.activeElement?.classList.contains('tree-scroll')) {
+      throw new Error(
+        `a sidebar click left focus on ${document.activeElement?.className ?? 'nothing'}`,
+      )
+    }
+    press(tree, 'e', { ctrlKey: true })
+    const palette = await waitFor<HTMLElement>('.palette')
+    const input = palette.querySelector<HTMLInputElement>('.palette-input')
+    if (!input) throw new Error('file palette input is missing')
+    setInput(input, 'long.md')
+    await wait(150)
+    press(input, 'Enter')
+    await waitGone('.palette')
+    await waitFor('.markdown[data-path="long.md"], .cm-editor')
+    await wait(150)
+    const active = document.activeElement
+    if (!active || active.classList.contains('tree-scroll') || !active.closest('.main')) {
+      throw new Error(
+        `opening from the finder did not focus the main area: ${active?.className ?? 'nothing'}`,
+      )
+    }
+    return 'sidebar clicks keep tree focus; the finder focuses the main area'
   })
 
   await record('app.focusTree', async () => {
@@ -516,6 +560,38 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return 'clean save'
   })
 
+  await record('vim.editorFocusClipboard', async () => {
+    const { readText, writeText } = await import('@tauri-apps/plugin-clipboard-manager')
+    const saved = await readText().catch(() => '')
+    try {
+      await openFile('note.md')
+      const content = await ensureEditMode()
+      press(content, 'Escape')
+      await wait(80)
+      await writeText('old clipboard')
+      content.blur()
+      await wait(30)
+      content.focus()
+      await wait(200)
+      await writeText('dialog-copied-name.md')
+      document.querySelector<HTMLElement>('.tree-scroll')?.focus()
+      await wait(40)
+      content.focus()
+      await wait(250)
+      press(content, 'p')
+      await wait(200)
+      const text = document.querySelector('.cm-content')?.textContent ?? ''
+      if (!text.includes('dialog-copied-name.md')) {
+        throw new Error('p pasted the stale clipboard instead of the dialog copy')
+      }
+      press(content, 'u')
+      await wait(120)
+      return 'focusing the editor refreshed the clipboard before p'
+    } finally {
+      await writeText(saved).catch(() => undefined)
+    }
+  })
+
   await record('vim.paste', async () => {
     const { readText, writeText } = await import('@tauri-apps/plugin-clipboard-manager')
     const saved = await readText().catch(() => '')
@@ -646,6 +722,28 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     return ':w saved the open file'
   })
 
+  await record('editor.listColor', async () => {
+    await openFile('list.md')
+    const content = await ensureEditMode()
+    press(content, 'Escape')
+    let colors: string[] = []
+    for (let index = 0; index < 60; index += 1) {
+      const line = [...document.querySelectorAll<HTMLElement>('.cm-line')].find((element) =>
+        element.textContent?.includes('list one'),
+      )
+      if (line) {
+        const nodes = [line, ...line.querySelectorAll<HTMLElement>('*')]
+        colors = nodes.map((node) => getComputedStyle(node).color)
+        if (colors.includes('rgb(217, 119, 6)')) break
+      }
+      await wait(50)
+    }
+    if (!colors.includes('rgb(217, 119, 6)')) {
+      throw new Error(`list item is not yellow: ${colors.join(', ')}`)
+    }
+    return 'list items use the yellow markdown color'
+  })
+
   await record('editor.find', async () => {
     await openFile('long.md')
     const content = await ensureEditMode()
@@ -708,6 +806,11 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     if (!document.querySelector('.main-body')?.classList.contains('full')) {
       throw new Error('HTML view did not use the full width')
     }
+    if (!document.activeElement?.classList.contains('tree-scroll')) {
+      throw new Error('a sidebar click opening an HTML file left the sidebar')
+    }
+    press(treeScroll(), 'l', { ctrlKey: true })
+    await wait(100)
     if (document.activeElement !== frame) throw new Error('the preview did not take focus')
     const main = document.querySelector<HTMLElement>('.main-body')
     if (!main) throw new Error('the main area is not rendered')
@@ -779,6 +882,41 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     })
     if (!cleared) throw new Error('the preview kept its find highlight')
     return `rendered HTML search found ${count}, scrolled and cleared`
+  })
+
+  await record('html.links', async () => {
+    await openFile('links-internal.html')
+    await waitFor('.html-frame.loaded')
+    let opened = ''
+    for (let index = 0; index < 80; index += 1) {
+      const tab = document.querySelector('.main-tab.active .main-tab-name')?.textContent ?? ''
+      const crumb = document.querySelector('.crumb')?.textContent ?? ''
+      if (`${crumb} ${tab}`.includes('note.md')) {
+        opened = 'note.md'
+        break
+      }
+      await wait(50)
+    }
+    if (opened !== 'note.md') {
+      throw new Error(`an internal HTML link did not open the note (got ${opened || 'nothing'})`)
+    }
+
+    const originalOpenUrl = api.openUrl
+    const urls: string[] = []
+    api.openUrl = async (url: string) => {
+      urls.push(url)
+    }
+    try {
+      await openFile('links-external.html')
+      await waitFor('.html-frame.loaded')
+      for (let index = 0; index < 80 && !urls.length; index += 1) await wait(50)
+      if (!urls.includes('https://example.com/e2e-link')) {
+        throw new Error(`an external HTML link did not reach the browser (${urls.join(', ')})`)
+      }
+    } finally {
+      api.openUrl = originalOpenUrl
+    }
+    return 'HTML links open files in mdlite and send http links to the browser'
   })
 
   await record('pdf.view', async () => {
@@ -1902,7 +2040,19 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(tree, 'y')
     await wait(50)
     const clip = document.querySelector<HTMLElement>('.tree-clip')
-    if (!clip?.textContent?.includes('copy:')) throw new Error('copy did not set the clipboard')
+    if (!clip?.classList.contains('copy')) throw new Error('copy did not set the clipboard')
+    if (!clip.classList.contains('tree-chip')) throw new Error('clipboard item is not a chip')
+    if (!clip.querySelector('.tree-chip-icon')) throw new Error('clipboard chip has no icon')
+    if (!clip.textContent?.includes('note.md')) throw new Error('clipboard chip lost the file name')
+    if (clip.textContent.includes(':')) throw new Error('clipboard chip still uses the raw colon text')
+    const style = getComputedStyle(clip)
+    // The footer is a flex row, so the browser blockifies the inline-flex chip to flex.
+    if (!style.display.includes('flex')) {
+      throw new Error(`clipboard chip display is ${style.display}`)
+    }
+    if (parseFloat(style.borderTopLeftRadius) < 100) {
+      throw new Error(`clipboard chip is not pill shaped: ${style.borderTopLeftRadius}`)
+    }
     return clip.textContent.trim()
   })
 
@@ -1913,8 +2063,31 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(tree, 'x')
     await wait(50)
     const clip = document.querySelector<HTMLElement>('.tree-clip')
-    if (!clip?.textContent?.includes('cut:')) throw new Error('cut did not set the clipboard')
+    if (!clip?.classList.contains('cut')) throw new Error('cut did not set the clipboard')
+    if (!clip.textContent?.includes('Cut')) throw new Error('cut chip label is missing')
     return clip.textContent.trim()
+  })
+
+  await record('tree.ctrlShortcuts', async () => {
+    const tree = treeScroll()
+    treeRow('note.md')?.click()
+    await wait(80)
+    press(tree, 'c', { ctrlKey: true })
+    await wait(80)
+    if (!document.querySelector('.tree-clip.copy')?.textContent?.includes('note.md')) {
+      throw new Error('Ctrl+C did not copy the tree row')
+    }
+    treeRow('temp')?.click()
+    await wait(80)
+    press(tree, 'v', { ctrlKey: true })
+    await wait(200)
+    const status = document.querySelector<HTMLElement>('.tree-status')
+    if (!status?.textContent?.includes('pasted')) {
+      throw new Error(`Ctrl+V did not paste the row (${status?.textContent ?? 'no status'})`)
+    }
+    press(tree, 'u')
+    await wait(250)
+    return 'Ctrl+C and Ctrl+V copy and paste a file in the tree'
   })
 
   await record('tree.paste', async () => {
@@ -2056,6 +2229,22 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(input, 'Escape')
     await waitGone('.palette')
     return 'palette closed'
+  })
+
+  await record('dialog.single', async () => {
+    await openFile('note.md')
+    await openFile('long.md')
+    press(treeScroll(), 'e', { ctrlKey: true })
+    await waitFor('.palette')
+    press(document.body, 'Tab', { ctrlKey: true })
+    await waitFor('.cycle')
+    await waitGone('.palette')
+    if (document.querySelectorAll('.overlay').length !== 1) {
+      throw new Error('two overlays are visible together')
+    }
+    press(document.body, 'Escape')
+    await waitGone('.cycle')
+    return 'the recent-file menu replaces the open finder'
   })
 
   await record('app.closeFile', async () => {
@@ -2202,6 +2391,29 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(settings, 'w', { ctrlKey: true })
     await waitGone('.settings')
     return 'Settings closed with Ctrl+W'
+  })
+
+  await record('settings.background', async () => {
+    await openFile('long.md')
+    await ensureEditMode()
+    const gear = document.querySelector<HTMLButtonElement>('.sidebar-actions button[title="Settings"]')
+    if (!gear) throw new Error('settings button is missing')
+    gear.click()
+    const settings = await waitFor<HTMLElement>('.settings')
+    const body = document.querySelector<HTMLElement>('.main-body')
+    if (!body?.classList.contains('settings-body')) {
+      throw new Error('Settings did not take the settings body')
+    }
+    if (body.classList.contains('editor-body')) {
+      throw new Error('Settings kept the editor page surface while a file was in edit mode')
+    }
+    const zoom = body.querySelector<HTMLElement>('.main-zoom')
+    if (zoom && getComputedStyle(zoom).backgroundColor === 'rgb(255, 255, 255)') {
+      throw new Error('Settings still painted the white editor column')
+    }
+    press(settings, 'w', { ctrlKey: true })
+    await waitGone('.settings')
+    return 'Settings keeps the plain background while a file is in edit mode'
   })
 
   await record('app.sidebarToggle', async () => {

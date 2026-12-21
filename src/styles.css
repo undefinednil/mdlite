@@ -357,44 +357,101 @@ button {
 .tree-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 24px;
-  padding: 3px 12px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
   border-top: 1px solid var(--border);
   background: var(--panel-alt);
   font-size: 10.5px;
   color: var(--fg-muted);
   flex: none;
+  overflow: hidden;
+}
+
+.tree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg-dim);
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-chip-icon {
+  font-size: 13px;
+  color: var(--fg-muted);
+  flex: none;
 }
 
 .tree-clip {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #e0e7ff;
-  color: #3730a3;
+  flex: 0 1 auto;
   font-weight: 600;
 }
 
 .tree-clip.copy {
-  background: #dcfce7;
-  color: #166534;
+  border-color: #bbf7d0;
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.tree-clip.cut {
+  border-color: #fde68a;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tree-clip .tree-chip-icon {
+  color: inherit;
+}
+
+.tree-clip-mode {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.85;
+  flex: none;
+}
+
+.tree-clip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tree-cap {
+  flex: 0 1 auto;
+  border-color: var(--border);
   font-weight: 600;
   color: var(--fg-dim);
-  white-space: nowrap;
-}
-
-.tree-status {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tree-sel {
-  font-weight: 600;
+  flex: none;
+  border-color: #bfdbfe;
+  background: var(--accent-soft);
   color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.tree-sel .tree-chip-icon {
+  color: inherit;
+}
+
+.tree-status {
+  flex: 1 1 auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  padding-left: 2px;
+  text-overflow: ellipsis;
 }
 
 .tree-row {

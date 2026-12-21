@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { htmlBaseUrl, htmlDocument, keyEventInit, shouldForwardKey } from './htmlDocument'
+import { htmlBaseUrl, htmlDocument, htmlLinkTarget, keyEventInit, shouldForwardKey } from './htmlDocument'
+import { relPath } from './paths'
 
 test('the base keeps the directory of the asset URL', () => {
   assert.equal(
@@ -34,6 +35,38 @@ test('the preview script carries the find bridge', () => {
   assert.ok(doc.includes('find-result'))
   assert.ok(doc.includes('mdlite-find'))
   assert.ok(doc.includes("data.type === 'find'"))
+})
+
+test('the preview script forwards clicked links to the app', () => {
+  const doc = htmlDocument('<p>hi</p>', 'asset://localhost//root/')
+  assert.ok(doc.includes("type: 'link'"))
+  assert.ok(doc.includes('closest(\'a[href]\')'))
+})
+
+test('HTML links resolve files in the root and send http links outside', () => {
+  assert.deepEqual(htmlLinkTarget(relPath('notes/page.html'), 'other.md'), {
+    kind: 'internal',
+    path: relPath('notes/other.md'),
+  })
+  assert.deepEqual(htmlLinkTarget(relPath('notes/page.html'), '../README.md#top'), {
+    kind: 'internal',
+    path: relPath('README.md'),
+  })
+  assert.deepEqual(htmlLinkTarget(relPath('page.html'), '/sub/next.html?x=1'), {
+    kind: 'internal',
+    path: relPath('sub/next.html'),
+  })
+  assert.deepEqual(htmlLinkTarget(relPath('page.html'), 'https://example.com/a'), {
+    kind: 'external',
+    url: 'https://example.com/a',
+  })
+  assert.equal(htmlLinkTarget(relPath('page.html'), '#section'), null)
+  assert.equal(htmlLinkTarget(relPath('page.html'), 'mailto:a@example.com'), null)
+  assert.equal(htmlLinkTarget(relPath('page.html'), 'javascript:alert(1)'), null)
+  assert.deepEqual(htmlLinkTarget(relPath('page.html'), 'other.md?x=1#top'), {
+    kind: 'internal',
+    path: relPath('other.md'),
+  })
 })
 
 test('the base is escaped for the attribute', () => {

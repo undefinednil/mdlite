@@ -46,8 +46,8 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: 'tree.trash', label: 'Move to trash', hint: 'Move the row, or every marked row, to the trash', scope: 'tree', defaultBinding: 'd, delete' },
   { id: 'tree.move', label: 'Move to folder', hint: 'Pick another folder for the row, or every marked row', scope: 'tree', defaultBinding: 'm' },
   { id: 'tree.cut', label: 'Cut', hint: 'Mark the row for moving', scope: 'tree', defaultBinding: 'x' },
-  { id: 'tree.copy', label: 'Copy', hint: 'Mark the row for copying', scope: 'tree', defaultBinding: 'y' },
-  { id: 'tree.paste', label: 'Paste', hint: 'Paste into the current folder', scope: 'tree', defaultBinding: 'p' },
+  { id: 'tree.copy', label: 'Copy', hint: 'Mark the row for copying', scope: 'tree', defaultBinding: 'y, ctrl+c' },
+  { id: 'tree.paste', label: 'Paste', hint: 'Paste into the current folder', scope: 'tree', defaultBinding: 'p, ctrl+v' },
   { id: 'tree.undo', label: 'Undo', hint: 'Undo the last create, rename, move or trash', scope: 'tree', defaultBinding: 'u' },
 ]
 

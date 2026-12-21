@@ -78,6 +78,15 @@ test('keeps the original app shortcut defaults', () => {
   assert.equal(defaultBinding('app.recentFiles'), 'ctrl+tab')
   assert.equal(defaultBinding('app.recentFilesBack'), 'ctrl+shift+tab')
   assert.equal(defaultBinding('tree.trash'), 'd, delete')
+  assert.equal(defaultBinding('tree.copy'), 'y, ctrl+c')
+  assert.equal(defaultBinding('tree.paste'), 'p, ctrl+v')
+})
+
+test('tree copy and paste answer both the tree keys and Ctrl+C/Ctrl+V', () => {
+  assert.equal(matchesCommand({}, 'tree.copy', event({ key: 'y' })), true)
+  assert.equal(matchesCommand({}, 'tree.copy', event({ key: 'c', ctrlKey: true })), true)
+  assert.equal(matchesCommand({}, 'tree.paste', event({ key: 'p' })), true)
+  assert.equal(matchesCommand({}, 'tree.paste', event({ key: 'v', ctrlKey: true })), true)
 })
 
 test('allows at most two keys per command', () => {

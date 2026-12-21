@@ -1,4 +1,24 @@
+import type { RelPath } from '../../shared/types'
+import { relPath, resolveRelative } from './paths'
+
 export const HTML_SCROLL_EVENT = 'mdlite-html-scroll'
+
+export type HtmlLinkTarget =
+  | { kind: 'internal'; path: RelPath }
+  | { kind: 'external'; url: string }
+
+/** Decides where a clicked HTML anchor goes: a file in the root, or the OS browser. */
+export function htmlLinkTarget(fromFile: RelPath, href: string): HtmlLinkTarget | null {
+  const value = href.trim()
+  if (!value || value.startsWith('#')) return null
+  const resolved = resolveRelative(fromFile, value)
+  if (resolved) {
+    const path = resolved.split(/[?#]/)[0] ?? ''
+    return path ? { kind: 'internal', path: relPath(path) } : null
+  }
+  if (/^https?:\/\//i.test(value)) return { kind: 'external', url: value }
+  return null
+}
 
 const SCROLL_SCRIPT = `<script data-mdlite-scroll>/* mdlite-zoom */(function () {
   var behavior = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
@@ -62,6 +82,15 @@ const SCROLL_SCRIPT = `<script data-mdlite-scroll>/* mdlite-zoom */(function () 
       isComposing: event.isComposing,
       typing: typing
     }, '*')
+  }, true)
+  document.addEventListener('click', function (event) {
+    var node = event.target
+    var anchor = node && node.closest ? node.closest('a[href]') : null
+    if (!anchor) return
+    var href = anchor.getAttribute('href')
+    if (!href || href.trim().charAt(0) === '#') return
+    event.preventDefault()
+    window.parent.postMessage({ source: 'mdlite-html', type: 'link', href: href }, '*')
   }, true)
   var findMarks = []
   var findActive = -1

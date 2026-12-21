@@ -49,7 +49,7 @@ const highlightStyle = HighlightStyle.define([
   { tag: tags.strikethrough, color: '#94a3b8', textDecoration: 'line-through' },
   { tag: tags.monospace, color: '#a14d2f', fontFamily: "var(--code-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)" },
   { tag: tags.quote, color: '#3f7d44', fontStyle: 'italic' },
-  { tag: tags.list, color: '#536fa8' },
+  { tag: tags.list, color: '#d97706' },
   { tag: tags.contentSeparator, color: '#3f7d44' },
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.bool, tags.null], color: '#b4532e' },
   { tag: [tags.string, tags.character], color: '#3f7d44' },

@@ -410,6 +410,18 @@ test('focus events coalesce into one read', async () => {
   close(view)
 })
 
+test('editor focus refreshes the clipboard before the next paste', async () => {
+  clipboard.text = 'old\n'
+  const view = open({ useSystemClipboard: true })
+  await settle()
+  clipboard.text = 'dialog name\n'
+  view.contentDOM.dispatchEvent(new window.Event('focusin', { bubbles: true }))
+  await settle()
+  press(view, 'p')
+  assert.equal(view.state.doc.toString(), 'alpha\ndialog name\nbeta\ngamma')
+  close(view)
+})
+
 test('p pastes the clipboard snapshot when the toggle is on', async () => {
   clipboard.text = 'os\n'
   const view = open({ useSystemClipboard: true })

@@ -47,6 +47,8 @@ import { droppedFileAction } from './lib/drop'
 import { showsOpenFolderScreen } from './lib/firstScreen'
 import { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } from './lib/findInView'
 import { mainZoomCap, mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainWidth, wheelMainZoom, zoomAnchor, type ZoomAnchor } from './lib/mainZoom'
+import { mainBodyClassName } from './lib/mainBody'
+import { openedSurface } from './lib/modalSurface'
 import { resetMaximizedDiagramZoom, stepMaximizedDiagramZoom, wheelMaximizedDiagramZoom } from './lib/markdown'
 import { pageMaxWidth } from './lib/pageWidth'
 import { penAvailable } from './lib/pen'
@@ -810,17 +812,19 @@ export default function App() {
         folderViewRef.current = false
         activateTabById(existing.id)
         setJump(jumpTarget ?? null)
-        requestAnimationFrame(() => {
-          const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
-          if (pdf) {
-            pdf.focus()
-            return
-          }
-          const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
-          if (frame) frame.focus()
-          else if (mainFocusRef.current) mainFocusRef.current()
-          else scrollRef.current?.focus()
-        })
+        if (focusMain) {
+          requestAnimationFrame(() => {
+            const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
+            if (pdf) {
+              pdf.focus()
+              return
+            }
+            const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
+            if (frame) frame.focus()
+            else if (mainFocusRef.current) mainFocusRef.current()
+            else scrollRef.current?.focus()
+          })
+        }
         return
       }
       if (!(await makeRoom())) return
@@ -916,17 +920,19 @@ export default function App() {
         folderViewRef.current = false
         session.setMode('view')
         setJump(jumpTarget ?? null)
-        requestAnimationFrame(() => {
-          const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
-          if (pdf) {
-            pdf.focus()
-            return
-          }
-          const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
-          if (frame) frame.focus()
-          else if (mainFocusRef.current) mainFocusRef.current()
-          else scrollRef.current?.focus()
-        })
+        if (focusMain) {
+          requestAnimationFrame(() => {
+            const pdf = scrollRef.current?.querySelector<HTMLElement>('.pdf-view')
+            if (pdf) {
+              pdf.focus()
+              return
+            }
+            const frame = scrollRef.current?.querySelector<HTMLIFrameElement>('.html-frame')
+            if (frame) frame.focus()
+            else if (mainFocusRef.current) mainFocusRef.current()
+            else scrollRef.current?.focus()
+          })
+        }
         return
       }
       setPenOpen(false)
@@ -1488,10 +1494,24 @@ export default function App() {
   const closePalette = useCallback(() => setPalette(null), [])
   const clearJump = useCallback(() => setJump(null), [])
 
+  const openPalette = useCallback((mode: PaletteMode) => {
+    const visible = openedSurface('palette')
+    if (!visible.cycle) setCycle(null)
+    setPalette(visible.palette ? mode : null)
+  }, [])
+
+  const closeTransientSurfaces = useCallback(() => {
+    const visible = openedSurface('dialog')
+    if (!visible.palette) setPalette(null)
+    if (!visible.cycle) setCycle(null)
+  }, [])
+
   const openRecentFiles = useCallback(() => {
     const items = recentsRef.current.filter((item) => activeRootIdsRef.current.includes(item.rootId))
     if (!items.length) return
-    setCycle({ items, index: 0 })
+    const visible = openedSurface('cycle')
+    if (!visible.palette) setPalette(null)
+    setCycle(visible.cycle ? { items, index: 0 } : null)
   }, [])
 
   const closePen = useCallback(() => setPenOpen(false), [])
@@ -1530,13 +1550,13 @@ export default function App() {
     if (matchesCommand(settings.shortcuts, 'app.findFile', event)) {
       event.preventDefault()
       event.stopPropagation()
-      setPalette('files')
+      openPalette('files')
       return true
     }
     if (matchesCommand(settings.shortcuts, 'app.searchContent', event)) {
       event.preventDefault()
       event.stopPropagation()
-      setPalette('content')
+      openPalette('content')
       return true
     }
     if (matchesCommand(settings.shortcuts, 'app.find', event)) {
@@ -1570,7 +1590,7 @@ export default function App() {
       return true
     }
     return false
-  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled, toggleSidebarVisible])
+  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled, toggleSidebarVisible, openPalette])
 
   const closeFind = useCallback(() => {
     htmlViewRef.current?.clearFind()
@@ -2339,6 +2359,10 @@ export default function App() {
       )
       if (items.length === 0) return
       const direction = action === 'previous' ? -1 : 1
+      if (!current) {
+        const visible = openedSurface('cycle')
+        if (!visible.palette) setPalette(null)
+      }
 
       setCycle((active) => {
         if (!active) return { items, index: items.length > 1 ? 1 : 0 }
@@ -2767,6 +2791,7 @@ export default function App() {
           findQuery={findQuery}
           findCaseSensitive={findSensitive}
           onFindResult={onViewFindResult}
+          onNavigate={(target) => void selectFile(rootedPath(doc.rootId, target))}
         />
       )
     }
@@ -2836,7 +2861,7 @@ export default function App() {
             mdlite
           </span>
           <div className="sidebar-actions">
-            <button type="button" className="icon-btn" title={t('Find file (⌃E)')} onClick={() => setPalette('files')}>
+            <button type="button" className="icon-btn" title={t('Find file (⌃E)')} onClick={() => openPalette('files')}>
               <span className="material-symbols-rounded">search</span>
             </button>
             <button
@@ -2849,7 +2874,7 @@ export default function App() {
             >
               <span className="material-symbols-rounded">history</span>
             </button>
-            <button type="button" className="icon-btn" title={t('Search content (⌃G)')} onClick={() => setPalette('content')}>
+            <button type="button" className="icon-btn" title={t('Search content (⌃G)')} onClick={() => openPalette('content')}>
               <span className="material-symbols-rounded">manage_search</span>
             </button>
             <button
@@ -3084,7 +3109,14 @@ export default function App() {
         {!showSettings && !showTrash && !folderView && conflictBanner}
 
         <div
-          className={`main-body ${showSettings || showTrash ? 'view' : showEditor || kind === 'excalidraw' ? 'edit' : 'view'}${showSettings ? ' settings-body' : ''}${showEditor ? ' editor-body' : ''}${fullMainWidth ? ' full' : ''}${findOpen ? ' find-open' : ''}`}
+          className={mainBodyClassName({
+            showSettings,
+            showTrash,
+            showEditor,
+            kind,
+            fullMainWidth,
+            findOpen,
+          })}
           ref={scrollRef}
           style={mainBodyStyle}
           tabIndex={-1}
@@ -3190,7 +3222,7 @@ export default function App() {
         </div>
       )}
 
-      <DialogHost />
+      <DialogHost onOpen={closeTransientSurfaces} />
 
       {bundleExport && (
         <BundleExportDialog

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import type { RootApi } from '../api'
-import { HTML_SCROLL_EVENT, htmlBaseUrl, htmlDocument, keyEventInit, shouldForwardKey, type HtmlKeyMessage } from '../lib/htmlDocument'
+import { api, type RootApi } from '../api'
+import { HTML_SCROLL_EVENT, htmlBaseUrl, htmlDocument, htmlLinkTarget, keyEventInit, shouldForwardKey, type HtmlKeyMessage } from '../lib/htmlDocument'
 import { baseName } from '../lib/paths'
 import type { RelPath } from '../../shared/types'
 
@@ -14,6 +14,7 @@ interface Props {
   findQuery: string
   findCaseSensitive: boolean
   onFindResult: (total: number, index: number) => void
+  onNavigate: (path: RelPath) => void
 }
 
 export interface HtmlViewHandle {
@@ -41,6 +42,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
     findQuery,
     findCaseSensitive,
     onFindResult,
+    onNavigate,
   }: Props,
   ref,
 ) {
@@ -52,6 +54,10 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
   const srcDoc = useMemo(() => htmlDocument(content, htmlBaseUrl(url)), [content, url])
   const onFindResultRef = useRef(onFindResult)
   onFindResultRef.current = onFindResult
+  const onNavigateRef = useRef(onNavigate)
+  onNavigateRef.current = onNavigate
+  const pathRef = useRef(path)
+  pathRef.current = path
   const findStateRef = useRef({ open: findOpen, query: findQuery, caseSensitive: findCaseSensitive })
   findStateRef.current = { open: findOpen, query: findQuery, caseSensitive: findCaseSensitive }
 
@@ -88,9 +94,18 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
             top?: unknown
             total?: unknown
             index?: unknown
+            href?: unknown
           })
         | null
       if (!data || data.source !== 'mdlite-html') return
+      if (data.type === 'link') {
+        if (typeof data.href !== 'string') return
+        const target = htmlLinkTarget(pathRef.current, data.href)
+        if (!target) return
+        if (target.kind === 'internal') onNavigateRef.current(target.path)
+        else void api.openUrl(target.url)
+        return
+      }
       if (data.type === 'find-result') {
         const total =
           typeof data.total === 'number' && Number.isFinite(data.total)
@@ -142,8 +157,6 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
           const find = findStateRef.current
           if (find.open) {
             post({ type: 'find', query: find.query, caseSensitive: find.caseSensitive })
-          } else {
-            frameRef.current?.focus()
           }
         }}
       />

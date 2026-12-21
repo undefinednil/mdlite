@@ -52,6 +52,7 @@ let starValid = false
 let writeStamp = 0
 let snapshot: RegisterSnapshot | null = null
 let syncing = false
+let syncAgain = false
 let coalescing = false
 let syncTimer: ReturnType<typeof setTimeout> | null = null
 let coalesceDelay = 200
@@ -65,8 +66,15 @@ export function attachVim(view: EditorView, onSave: () => void): () => void {
   const record = () => recordBrowserCopy(view)
   view.contentDOM.addEventListener('copy', record)
   view.contentDOM.addEventListener('cut', record)
+  const syncFromClipboard = () => {
+    void syncFromSystem(true)
+  }
+  view.dom.addEventListener('focusin', syncFromClipboard)
+  view.dom.addEventListener('pointerdown', syncFromClipboard)
   return () => {
     cancelAnimationFrame(frame)
+    view.dom.removeEventListener('focusin', syncFromClipboard)
+    view.dom.removeEventListener('pointerdown', syncFromClipboard)
     view.contentDOM.removeEventListener('copy', record)
     view.contentDOM.removeEventListener('cut', record)
     if (activeView === view) activeView = null
@@ -80,6 +88,7 @@ export function resetVimClipboardBridge(): void {
   syncTimer = null
   coalescing = false
   syncing = false
+  syncAgain = false
   enabled = false
   deleteToBlackhole = false
   useSystemClipboard = false
@@ -154,8 +163,12 @@ function withDeadline<T>(task: Promise<T>, ms: number): Promise<T | null> {
   })
 }
 
-async function syncFromSystem(): Promise<void> {
-  if (!enabled || syncing) return
+async function syncFromSystem(requeue = false): Promise<void> {
+  if (!enabled) return
+  if (syncing) {
+    if (requeue) syncAgain = true
+    return
+  }
   syncing = true
   const stamp = writeStamp
   try {
@@ -166,6 +179,10 @@ async function syncFromSystem(): Promise<void> {
     applySnapshot(text, false)
   } finally {
     syncing = false
+    if (syncAgain) {
+      syncAgain = false
+      void syncFromSystem()
+    }
   }
 }
 

@@ -460,7 +460,7 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
     selection.select(key)
     const target = rootedPath(row.rootId, row.node.path)
     if (row.isRoot || rowActivation(row.node.type) === 'open-dir') onOpenDir(target)
-    else onSelect(target)
+    else onSelect(target, false)
   }
 
   const targetDir = (row = activeRow): RootedPath => {
@@ -1360,18 +1360,44 @@ export const FileTree = forwardRef<FileTreeHandle, Props>(function FileTree({
         )}
       </div>
 
-      <div className="tree-footer">
-        {truncated && (
-          <span className="tree-cap">{t('Showing the first 20,000 entries')}</span>
-        )}
-        {marked.size > 0 && <span className="tree-sel">{marked.size} selected · d to delete</span>}
-        {clipboard && (
-          <span className={`tree-clip ${clipboard.mode}`}>
-            {clipboard.mode}: {baseName(clipboard.path)}
-          </span>
-        )}
-        <span className="tree-status">{status}</span>
-      </div>
+      {(truncated || marked.size > 0 || clipboard || status) && (
+        <div className="tree-footer">
+          {clipboard && (
+            <span
+              className={`tree-chip tree-clip ${clipboard.mode}`}
+              title={`${clipboard.mode === 'cut' ? t('Cut') : t('Copy')} ${clipboard.path}`}
+            >
+              <span className="material-symbols-rounded tree-chip-icon">
+                {clipboard.mode === 'cut' ? 'content_cut' : 'content_copy'}
+              </span>
+              <span className="tree-clip-mode">
+                {clipboard.mode === 'cut' ? t('Cut') : t('Copy')}
+              </span>
+              <span className="tree-clip-name">{baseName(clipboard.path)}</span>
+            </span>
+          )}
+          {marked.size > 0 && (
+            <span className="tree-chip tree-sel" title={`${marked.size} selected · d to delete`}>
+              <span className="material-symbols-rounded tree-chip-icon">check_box</span>
+              {marked.size} selected
+            </span>
+          )}
+          {truncated && (
+            <span
+              className="tree-chip tree-cap"
+              title={t('Showing the first 20,000 entries')}
+            >
+              <span className="material-symbols-rounded tree-chip-icon">info</span>
+              {t('Showing the first 20,000 entries')}
+            </span>
+          )}
+          {status && (
+            <span className="tree-chip tree-status" title={status}>
+              {status}
+            </span>
+          )}
+        </div>
+      )}
 
       {contextMenu && (
         <ContextMenu

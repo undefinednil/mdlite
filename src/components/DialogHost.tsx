@@ -7,7 +7,12 @@ import { rowLeading, rowMoveIndex, rowView } from '../lib/row'
 
 const NO_FOLDERS: FolderChoice[] = []
 
-export function DialogHost() {
+interface DialogHostProps {
+  /** Called when a new dialog takes over, so other transient surfaces can close. */
+  onOpen?: () => void
+}
+
+export function DialogHost({ onOpen }: DialogHostProps) {
   const [request, setRequest] = useState<DialogRequest | null>(null)
   const [value, setValue] = useState('')
   const [folderIndex, setFolderIndex] = useState(0)
@@ -19,6 +24,8 @@ export function DialogHost() {
   const restoreTokenRef = useRef(0)
   const valueRef = useRef(value)
   valueRef.current = value
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
 
   const restoreFocus = useCallback(() => {
     const target = previousFocusRef.current
@@ -38,6 +45,7 @@ export function DialogHost() {
   useEffect(() => {
     setDialogListener((next) => {
       restoreTokenRef.current += 1
+      onOpenRef.current?.()
       markDialogOpen(true)
       if (!previousFocusRef.current) {
         const active = document.activeElement
