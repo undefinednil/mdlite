@@ -22,7 +22,7 @@ import { PenOverlay } from './components/PenOverlay'
 import { defaultAppSettings } from './lib/settings'
 import { clampTextSize, fontFamilyValue } from './lib/textFont'
 import { setLocale, t } from './lib/i18n'
-import { onClipboardFailure, setClipboardPlatform, writeClipboardHtml, writeClipboardText } from './lib/clipboard'
+import { onClipboardFailure, readClipboardText, setClipboardPlatform, writeClipboardHtml, writeClipboardText } from './lib/clipboard'
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
 import { createFileOperations, type FileOperations } from './lib/fileOperations'
 import { createSession, type SessionDialogs, type SessionSnapshot } from './lib/session'
@@ -40,6 +40,14 @@ import { editorSettingsFromApp } from './lib/vimConfig'
 import { SHORTCUT_COMMANDS, isMacPlatform, isRecordingShortcut, matchesCommand } from './lib/shortcuts'
 import { appShortcutAllowed } from './lib/keyboard'
 import { isClearInputKey, isTextControl } from './lib/inputKeys'
+import {
+  insertTextAt,
+  isTextSelectionControl,
+  selectedText,
+  singleLineText,
+  textShortcutSurface,
+  type InsertedText,
+} from './lib/textClipboard'
 import { jumpAppliesToDoc, type JumpTarget } from './lib/jump'
 import { createSmoothScroller, halfPageDelta, scrollRatio, scrollTopAtRatio } from './lib/scroll'
 import { cycleKeyAction, cycleNavAction } from './lib/cycle'
@@ -118,6 +126,18 @@ function dropRowData(row: HTMLElement): { rootId: string; path: string; dir: boo
 // an unexpected value never turns on Windows line endings.
 function clipboardPlatform(value: string): 'macos' | 'windows' | 'linux' {
   return value === 'windows' || value === 'linux' ? value : 'macos'
+}
+
+/** Write a pasted value through the native setter so React sees the input event. */
+function applyFieldValue(control: HTMLInputElement | HTMLTextAreaElement, next: InsertedText): void {
+  const prototype =
+    control.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+  setter?.call(control, next.value)
+  try {
+    control.setSelectionRange(next.caret, next.caret)
+  } catch {}
+  control.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 const sessionDialogs: SessionDialogs = {
@@ -1105,6 +1125,51 @@ export default function App() {
     )
   }, [session])
 
+  /**
+   * Copies a real text selection: the caret range of a text field, or the
+   * reading view and PDF selection. The tree keeps Ctrl+C for a file row and
+   * the editor keeps its own copy, so both surfaces decline here.
+   */
+  const copySelectedText = useCallback((target: EventTarget | null): boolean => {
+    const element = target instanceof Element ? target : null
+    const surface = textShortcutSurface(element)
+    if (surface === 'tree' || surface === 'editor') return false
+    if (surface === 'control') {
+      const control = element as HTMLInputElement | HTMLTextAreaElement
+      const text = selectedText(control.value, control.selectionStart, control.selectionEnd)
+      if (text === null) return false
+      void writeClipboardText(text)
+      return true
+    }
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed) return false
+    const text = selection.toString()
+    if (!text) return false
+    void writeClipboardText(text)
+    return true
+  }, [])
+
+  /** Pastes into the focused text field; every other surface keeps its own keys. */
+  const pasteClipboardText = useCallback((target: EventTarget | null): boolean => {
+    const element = target instanceof Element ? target : null
+    if (!isTextSelectionControl(element)) return false
+    const control = element as HTMLInputElement | HTMLTextAreaElement
+    if (control.selectionStart === null || control.selectionEnd === null) return false
+    void (async () => {
+      const text = await readClipboardText()
+      if (text === null) return
+      if (!control.isConnected) return
+      // A background window reports no focus, so only enforce this while focused.
+      if (document.hasFocus() && document.activeElement !== control) return
+      const payload = control.tagName === 'INPUT' ? singleLineText(text) : text
+      applyFieldValue(
+        control,
+        insertTextAt(control.value, control.selectionStart, control.selectionEnd, payload),
+      )
+    })()
+    return true
+  }, [])
+
   useEffect(() => {
     return onClipboardFailure(() => {
       setError(t('Could not copy to the system clipboard.'))
@@ -1589,8 +1654,20 @@ export default function App() {
       void save()
       return true
     }
+    if (matchesCommand(settings.shortcuts, 'app.copy', event)) {
+      if (!copySelectedText(event.target)) return false
+      event.preventDefault()
+      event.stopPropagation()
+      return true
+    }
+    if (matchesCommand(settings.shortcuts, 'app.paste', event)) {
+      if (!pasteClipboardText(event.target)) return false
+      event.preventDefault()
+      event.stopPropagation()
+      return true
+    }
     return false
-  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled, toggleSidebarVisible, openPalette])
+  }, [settings.shortcuts, toggleMode, focusMain, save, closeFile, closeSettings, closeTrash, showSettings, showTrash, penEnabled, toggleSidebarVisible, openPalette, copySelectedText, pasteClipboardText])
 
   const closeFind = useCallback(() => {
     htmlViewRef.current?.clearFind()

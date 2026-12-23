@@ -4,6 +4,7 @@ import {
   MAX_BINDINGS,
   SHORTCUT_COMMANDS,
   bindingAlternatives,
+  bindingConflict,
   bindingFromEvent,
   bindingSlots,
   canonicalKeys,
@@ -80,6 +81,21 @@ test('keeps the original app shortcut defaults', () => {
   assert.equal(defaultBinding('tree.trash'), 'd, delete')
   assert.equal(defaultBinding('tree.copy'), 'y, ctrl+c')
   assert.equal(defaultBinding('tree.paste'), 'p, ctrl+v')
+  assert.equal(defaultBinding('app.copy'), 'ctrl+c')
+  assert.equal(defaultBinding('app.paste'), 'ctrl+v')
+})
+
+test('the text and file clipboard share Ctrl+C and Ctrl+V without a conflict', () => {
+  assert.equal(bindingConflict('app.copy', 'tree.copy'), false)
+  assert.equal(bindingConflict('app.paste', 'tree.paste'), false)
+  assert.equal(bindingConflict('app.copy', 'app.paste'), true)
+  assert.equal(bindingConflict('app.findFile', 'tree.copy'), true)
+  assert.equal(conflictsById({}).get('app.copy'), undefined)
+  assert.equal(conflictsById({}).get('tree.copy'), undefined)
+  assert.equal(findConflict({}, 'app.findFile', 'ctrl+c')?.id, 'app.copy')
+  assert.deepEqual(conflictsById({ 'app.copy': 'ctrl+e' }).get('app.copy'), ['app.findFile'])
+  assert.equal(findConflict({ 'app.copy': 'ctrl+shift+c' }, 'app.save', 'ctrl+k'), null)
+  assert.equal(findConflict({}, 'app.save', 'ctrl+shift+c'), null)
 })
 
 test('tree copy and paste answer both the tree keys and Ctrl+C/Ctrl+V', () => {
@@ -263,8 +279,17 @@ test('no command shares a default binding or uses a reserved key', () => {
           seen.set(key, owners)
         }
       }
-      const duplicates = [...seen.entries()].filter(([, owners]) => owners.length > 1)
-      assert.deepEqual(duplicates, [], 'default shortcuts collide')
+      for (const [key, owners] of seen) {
+        for (let index = 0; index < owners.length; index += 1) {
+          for (let other = index + 1; other < owners.length; other += 1) {
+            assert.equal(
+              bindingConflict(owners[index], owners[other]),
+              false,
+              `default shortcuts collide on ${key}: ${owners[index]} and ${owners[other]}`,
+            )
+          }
+        }
+      }
     })
   }
 })

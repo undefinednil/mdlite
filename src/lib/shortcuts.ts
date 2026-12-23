@@ -24,6 +24,8 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: 'app.recentFilesBack', label: 'Recent files backwards', hint: 'Cycle through the last five opened files in reverse', scope: 'app', defaultBinding: 'ctrl+shift+tab' },
   { id: 'app.closeFile', label: 'Close page', hint: 'Close the open file, Settings or Trash', scope: 'app', defaultBinding: 'ctrl+w' },
   { id: 'app.save', label: 'Save', hint: 'Save the open file', scope: 'app', defaultBinding: 'ctrl+s' },
+  { id: 'app.copy', label: 'Copy text', hint: 'Copy the selected text in the reading view, a PDF or a text field', scope: 'app', defaultBinding: 'ctrl+c' },
+  { id: 'app.paste', label: 'Paste text', hint: 'Paste into the focused text field', scope: 'app', defaultBinding: 'ctrl+v' },
   { id: 'app.toggleEdit', label: 'Toggle view and edit', hint: 'Switch the open file between reading and editing', scope: 'app', defaultBinding: 'ctrl+shift+v, ctrl+shift+e' },
   { id: 'app.togglePen', label: 'Presentation pen', hint: 'Open or close the drawing overlay in the reading view', scope: 'app', defaultBinding: 'ctrl+shift+w' },
   { id: 'app.focusTree', label: 'Focus the file tree', hint: 'Move keyboard focus to the sidebar', scope: 'app', defaultBinding: 'ctrl+h' },
@@ -362,6 +364,26 @@ export function isReservedBinding(binding: string): boolean {
   return canonicalKeys(binding).some((key) => RESERVED_BINDINGS.has(key))
 }
 
+/**
+ * The text clipboard and the tree file clipboard share Ctrl+C and Ctrl+V by
+ * default. They never answer the same key press, because the tree owns its
+ * rows and the text command leaves the tree alone, so the pair is not a
+ * conflict.
+ */
+const SHARED_DEFAULT_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['app.copy', 'tree.copy'],
+  ['app.paste', 'tree.paste'],
+]
+
+/** Two commands clash unless they are the known text and file clipboard pair. */
+export function bindingConflict(left: string, right: string): boolean {
+  if (left === right) return false
+  return !SHARED_DEFAULT_PAIRS.some(
+    ([first, second]) =>
+      (first === left && second === right) || (first === right && second === left),
+  )
+}
+
 export function findConflict(
   shortcuts: Record<string, string>,
   id: string,
@@ -371,7 +393,7 @@ export function findConflict(
   const wanted = new Set(canonicalKeys(binding))
   if (!wanted.size) return null
   for (const command of commands) {
-    if (command.id === id) continue
+    if (!bindingConflict(id, command.id)) continue
     const current = canonicalKeys(effectiveBinding(shortcuts, command.id))
     if (current.some((key) => wanted.has(key))) return command
   }
@@ -393,9 +415,9 @@ export function conflictsById(shortcuts: Record<string, string>): Map<string, st
     for (const id of ids) {
       const others = conflicts.get(id) ?? []
       for (const other of ids) {
-        if (other !== id && !others.includes(other)) others.push(other)
+        if (bindingConflict(id, other) && !others.includes(other)) others.push(other)
       }
-      conflicts.set(id, others)
+      if (others.length) conflicts.set(id, others)
     }
   }
   return conflicts

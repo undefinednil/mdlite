@@ -56,6 +56,7 @@ Editing uses CodeMirror 6 with:
 - Syntax modes for about 30 languages, loaded on demand.
 - Paste or drop of images and videos directly into the editor, or use the attach button in the header.
 - A header copy button: styled rich text in Markdown view, and raw text in edit mode, text files and SVG. HTML has no copy button in the preview.
+- **Copy and paste text.** `Ctrl+C` copies the selected text in the reading view, a PDF or a focused text field, and `Ctrl+V` pastes into a focused text field; copy does nothing when nothing is selected. Both are customizable in Settings → Shortcuts. The tree keeps its own `Ctrl+C` and `Ctrl+V` for file rows, and the editor keeps its own clipboard keys so Vim's visual block and CodeMirror's paste, including pasted media, keep working. A selection inside the sandboxed HTML preview is copied by the page itself.
 - **Export as PDF** from the right-click menu of a Markdown file in the tree or folder table. Pick A4 (the default), Letter or Legal and portrait or landscape, then choose Save as PDF in the system print dialog. The printout is the reading view without the app chrome, tree, pen strokes or Excalidraw drawings; unsaved edits are prompted first.
 
 Save and conflicts:

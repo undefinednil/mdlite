@@ -83,6 +83,7 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `Shift`-click / `⌘`-click | Tree: select a range / toggle one row |
 | `⌘A` / `⌃A` / `Esc` | Tree: select all visible rows / clear the selection |
 | `x` `y` / `⌃C` `p` / `⌃V` `u` | Tree: cut, copy (`y` or `Ctrl+C`), paste (`p` or `Ctrl+V`), undo the last file operation |
+| `⌃C` / `⌃V` | Text: copy the selected text in the reading view, a PDF or a text field / paste into a focused text field (the tree keeps its own file copy and paste) |
 | `j` / `k` | Scroll smoothly in view mode; move the cursor in the folder table |
 | `←` / `→` | PDF: previous / next page, or spread in two-page view |
 | `gg` / `G` | View mode: glide to the top / bottom of the open view |

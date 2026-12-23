@@ -1,5 +1,6 @@
 import { emit } from '@tauri-apps/api/event'
 import { api } from '../api'
+import { flushClipboard } from './clipboard'
 import { contentHash, relPath } from './paths'
 import { isWindowsPlatform } from './platform'
 import { toggleEditPress } from './shortcuts'
@@ -2088,6 +2089,68 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
     press(tree, 'u')
     await wait(250)
     return 'Ctrl+C and Ctrl+V copy and paste a file in the tree'
+  })
+
+  await record('app.copy', async () => {
+    const { readText, writeText } = await import('@tauri-apps/plugin-clipboard-manager')
+    const saved = await readText().catch(() => '')
+    try {
+      await openFile('note.md')
+      await ensureViewMode()
+      const body = document.querySelector<HTMLElement>('.main-body')
+      const markdown = document.querySelector<HTMLElement>('.markdown')
+      if (!body || !markdown) throw new Error('the reading view is missing')
+      const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT)
+      let textNode = walker.nextNode()
+      while (textNode && !textNode.textContent?.trim()) textNode = walker.nextNode()
+      const text = textNode?.textContent?.trim() ?? ''
+      if (!textNode || !text) throw new Error('the note has no text to select')
+      const range = document.createRange()
+      range.selectNodeContents(textNode)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      body.focus()
+      press(body, 'c', { ctrlKey: true })
+      await flushClipboard()
+      await wait(150)
+      const clip = (await readText().catch(() => '')) ?? ''
+      if (!clip.includes(text)) {
+        throw new Error(`Ctrl+C copied ${JSON.stringify(clip.slice(0, 40))} instead of the selection`)
+      }
+      return `copied ${JSON.stringify(text.slice(0, 30))}`
+    } finally {
+      window.getSelection()?.removeAllRanges()
+      await writeText(saved).catch(() => undefined)
+    }
+  })
+
+  await record('app.paste', async () => {
+    const { readText, writeText } = await import('@tauri-apps/plugin-clipboard-manager')
+    const saved = await readText().catch(() => '')
+    const filter = document.querySelector<HTMLInputElement>('.tree-filter-input')
+    if (!filter) throw new Error('the search input is missing')
+    const token = 'mdlite-paste-token'
+    try {
+      await writeText(token)
+      filter.focus()
+      setInput(filter, 'seed')
+      await wait(80)
+      filter.focus()
+      filter.setSelectionRange(filter.value.length, filter.value.length)
+      press(filter, 'v', { ctrlKey: true })
+      await flushClipboard()
+      await wait(150)
+      if (!filter.value.endsWith(token)) {
+        throw new Error(`Ctrl+V left ${JSON.stringify(filter.value)} in the field`)
+      }
+      return filter.value
+    } finally {
+      setInput(filter, '')
+      filter.blur()
+      await writeText(saved).catch(() => undefined)
+      await wait(100)
+    }
   })
 
   await record('tree.paste', async () => {

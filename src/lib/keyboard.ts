@@ -15,7 +15,7 @@ export interface AppShortcutContext {
  * one of these tables, so no command can be blocked from every surface by
  * accident.
  */
-export const FIELD_APP_COMMANDS = new Set(['app.save'])
+export const FIELD_APP_COMMANDS = new Set(['app.save', 'app.copy', 'app.paste'])
 export const EDITOR_APP_COMMANDS = new Set([
   'app.save',
   'app.findFile',
@@ -33,9 +33,14 @@ export const CANVAS_APP_COMMANDS = new Set([
   'app.focusMain',
 ])
 /** Settings is a page but behaves like a modal for shortcuts. */
-export const SETTINGS_APP_COMMANDS = new Set(['app.save', 'app.closeFile'])
-/** The palette and the recent-file menu own their keys except save. */
-export const MODAL_APP_COMMANDS = new Set(['app.save'])
+export const SETTINGS_APP_COMMANDS = new Set([
+  'app.save',
+  'app.closeFile',
+  'app.copy',
+  'app.paste',
+])
+/** The palette and the recent-file menu own their keys except save and the text clipboard. */
+export const MODAL_APP_COMMANDS = new Set(['app.save', 'app.copy', 'app.paste'])
 /** App commands whose only surface is the plain page: tree, reading view, trash. */
 export const PAGE_ONLY_APP_COMMANDS = new Set([
   'app.recentFiles',

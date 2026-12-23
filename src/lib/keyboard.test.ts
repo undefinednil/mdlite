@@ -100,7 +100,7 @@ test('app shortcuts ignore composition and key repeat', () => {
   assert.equal(appShortcutAllowed(event({ key: 'e', ctrlKey: true, repeat: true }), base), false)
 })
 
-test('text fields keep their native keys except save', () => {
+test('text fields keep their native keys except save and the text clipboard', () => {
   assert.equal(
     appShortcutAllowed(event({ key: 'e', ctrlKey: true }), fieldCommand('app.findFile')),
     false,
@@ -112,6 +112,51 @@ test('text fields keep their native keys except save', () => {
   assert.equal(
     appShortcutAllowed(event({ key: 's', ctrlKey: true }), fieldCommand('app.save')),
     true,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'c', ctrlKey: true }), fieldCommand('app.copy')),
+    true,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'v', ctrlKey: true }), fieldCommand('app.paste')),
+    true,
+  )
+})
+
+test('the editor and the canvas keep their own copy and paste keys', () => {
+  assert.equal(
+    appShortcutAllowed(event({ key: 'c', ctrlKey: true }), editorCommand('app.copy')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'v', ctrlKey: true }), editorCommand('app.paste')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'c', ctrlKey: true }), canvasCommand('app.copy')),
+    false,
+  )
+  assert.equal(
+    appShortcutAllowed(event({ key: 'v', ctrlKey: true }), canvasCommand('app.paste')),
+    false,
+  )
+})
+
+test('settings and the palette fields take the text clipboard', () => {
+  for (const open of [{ settingsOpen: true }, { paletteOpen: true }]) {
+    const context = { ...fieldCommand('app.copy'), ...open }
+    assert.equal(appShortcutAllowed(event({ key: 'c', ctrlKey: true }), context), true)
+    assert.equal(
+      appShortcutAllowed(event({ key: 'v', ctrlKey: true }), { ...context, commands: ['app.paste'] }),
+      true,
+    )
+  }
+  assert.equal(
+    appShortcutAllowed(event({ key: 'c', ctrlKey: true }), {
+      ...appCommand('app.findFile'),
+      paletteOpen: true,
+    }),
+    false,
   )
 })
 
