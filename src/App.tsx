@@ -50,7 +50,7 @@ import {
 } from './lib/textClipboard'
 import { jumpAppliesToDoc, type JumpTarget } from './lib/jump'
 import { createSmoothScroller, halfPageDelta, scrollRatio, scrollTopAtRatio } from './lib/scroll'
-import { cycleKeyAction, cycleNavAction } from './lib/cycle'
+import { cycleKeyAction, cycleNavAction, cycleStartIndex } from './lib/cycle'
 import { droppedFileAction } from './lib/drop'
 import { showsOpenFolderScreen } from './lib/firstScreen'
 import { activateFindHit, clearFindHits, findCaseSensitive, markFindHits } from './lib/findInView'
@@ -2412,8 +2412,7 @@ export default function App() {
         key: event.key,
         isOpen: Boolean(current),
         next: nav === 'next' || matchesCommand(settings.shortcuts, 'app.recentFiles', event),
-        previous:
-          nav === 'previous' || matchesCommand(settings.shortcuts, 'app.recentFilesBack', event),
+        previous: nav === 'previous',
       })
       if (!action) return
 
@@ -2441,8 +2440,15 @@ export default function App() {
         if (!visible.palette) setPalette(null)
       }
 
+      const snapshot = session.getSnapshot()
+      const currentKey =
+        snapshot.document && !snapshot.scratch
+          ? rootedKey(rootedPath(snapshot.document.rootId, snapshot.document.path))
+          : null
       setCycle((active) => {
-        if (!active) return { items, index: items.length > 1 ? 1 : 0 }
+        if (!active) {
+          return { items, index: cycleStartIndex(items.map(rootedKey), currentKey) }
+        }
         const next = (active.index + direction + items.length) % items.length
         return { ...active, index: next }
       })
@@ -2450,7 +2456,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [selectFile, settings.shortcuts])
+  }, [selectFile, session, settings.shortcuts])
 
   useEffect(() => {
     let unlisten: (() => void) | null = null

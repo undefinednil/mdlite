@@ -124,7 +124,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `pdf.test.ts` covers the PDF fit scale, page rows, page jumps and page display sizes.
 - `pdfSearch.test.ts` covers PDF text matching, page numbers and the match limit.
 - `penSelect.test.ts` covers stroke bounds, marquee intersection, click hits and moving a selection.
-- `cycle.test.ts` covers the recent-file menu keys: the configured next/previous bindings step, Ctrl+N/Ctrl+P and the arrow keys step the open menu, Enter opens and Escape cancels.
+- `cycle.test.ts` covers the recent-file menu keys and starting row: the configured next/previous bindings step, Ctrl+N/Ctrl+P and the arrow keys step the open menu, Enter opens, Escape cancels, and the menu starts on the previous file when the current file is first.
 - `inputKeys.test.ts` covers the Ctrl+U clear-input key and which text controls it applies to.
 - `dialogKeys.test.ts` covers the save-prompt y/n choice and the arrow-key move between a dialog's buttons.
 - `lineEndings.test.ts` covers LF normalization, the line ending a file uses and re-applying it on save.

@@ -77,7 +77,6 @@ test('keeps the original app shortcut defaults', () => {
   assert.equal(defaultBinding('app.focusTree'), 'ctrl+h')
   assert.equal(defaultBinding('app.focusMain'), 'ctrl+l')
   assert.equal(defaultBinding('app.recentFiles'), 'ctrl+tab')
-  assert.equal(defaultBinding('app.recentFilesBack'), 'ctrl+shift+tab')
   assert.equal(defaultBinding('tree.trash'), 'd, delete')
   assert.equal(defaultBinding('tree.copy'), 'y, ctrl+c')
   assert.equal(defaultBinding('tree.paste'), 'p, ctrl+v')

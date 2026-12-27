@@ -74,7 +74,7 @@ Shortcuts can be changed in Settings → Shortcuts. The table shows the defaults
 | `⌃E` | Fuzzy find a file |
 | `⌃G` | Search file contents (grep) |
 | `⌃N` / `⌃P` | Move down / up in the tree, folder table, finder and recent-file menu |
-| `⌃Tab` | Cycle through the last 5 opened files; `⌃N`/`⌃P` or the arrow keys move the highlight, Enter opens it and Esc cancels (`⌃⇧Tab` goes backwards; both are customizable) |
+| `⌃Tab` | Cycle through the last 5 opened files; `⌃N`/`⌃P` or the arrow keys move the highlight, Enter opens it and Esc cancels (customizable) |
 | `j` `k` `h` `l` `g` `G` | Tree navigation: down, up, collapse, expand, top, bottom |
 | `Space` | Tree: expand or collapse the highlighted folder |
 | `⌃←` | Tree: collapse every folder, including while a filter is active |

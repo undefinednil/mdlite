@@ -44,3 +44,13 @@ export function cycleNavAction(input: CycleNavInput): 'next' | 'previous' | null
   if (key === 'p') return 'previous'
   return null
 }
+
+/**
+ * The row the recent-file menu starts on. When the current file is the first
+ * entry, the menu highlights the second row so Ctrl+Tab switches to the
+ * previously opened file. Otherwise it starts on the first row.
+ */
+export function cycleStartIndex(keys: readonly string[], currentKey: string | null): number {
+  if (keys.length < 2) return 0
+  return currentKey !== null && keys[0] === currentKey ? 1 : 0
+}

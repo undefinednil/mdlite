@@ -2229,6 +2229,10 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true, cancelable: true }),
     )
     await waitFor('.cycle')
+    const activeIndex = [...document.querySelectorAll<HTMLElement>('.cycle-item')].findIndex((row) =>
+      row.classList.contains('active'),
+    )
+    if (activeIndex !== 1) throw new Error('Ctrl+Tab did not start on the previous file')
     document.body.dispatchEvent(
       new KeyboardEvent('keyup', { key: 'Control', bubbles: true, cancelable: true }),
     )
@@ -2238,6 +2242,17 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
     )
     await waitGone('.cycle')
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Tab',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await wait(80)
+    if (document.querySelector('.cycle')) throw new Error('Ctrl+Shift+Tab opened the recent-file menu')
     return 'recent-file cycle opens on Enter'
   })
 

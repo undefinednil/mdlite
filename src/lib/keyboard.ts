@@ -44,7 +44,6 @@ export const MODAL_APP_COMMANDS = new Set(['app.save', 'app.copy', 'app.paste'])
 /** App commands whose only surface is the plain page: tree, reading view, trash. */
 export const PAGE_ONLY_APP_COMMANDS = new Set([
   'app.recentFiles',
-  'app.recentFilesBack',
   'app.togglePen',
   'app.toggleSidebar',
 ])

@@ -21,7 +21,6 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
   { id: 'app.searchContent', label: 'Search content', hint: 'Search inside files', scope: 'app', defaultBinding: 'ctrl+g' },
   { id: 'app.find', label: 'Find in note', hint: 'Search the open note, in the reading view and the editor', scope: 'app', defaultBinding: 'ctrl+f' },
   { id: 'app.recentFiles', label: 'Recent files', hint: 'Cycle through the last five opened files', scope: 'app', defaultBinding: 'ctrl+tab' },
-  { id: 'app.recentFilesBack', label: 'Recent files backwards', hint: 'Cycle through the last five opened files in reverse', scope: 'app', defaultBinding: 'ctrl+shift+tab' },
   { id: 'app.closeFile', label: 'Close page', hint: 'Close the open file, Settings or Trash', scope: 'app', defaultBinding: 'ctrl+w' },
   { id: 'app.save', label: 'Save', hint: 'Save the open file', scope: 'app', defaultBinding: 'ctrl+s' },
   { id: 'app.copy', label: 'Copy text', hint: 'Copy the selected text in the reading view, a PDF or a text field', scope: 'app', defaultBinding: 'ctrl+c' },

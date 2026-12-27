@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cycleKeyAction, cycleNavAction } from './cycle'
+import { cycleKeyAction, cycleNavAction, cycleStartIndex } from './cycle'
 
 const key = (
   value: string,
@@ -50,4 +50,13 @@ test('Enter opens the highlighted file only while the menu is open', () => {
 test('Escape cancels only while the menu is open', () => {
   assert.equal(key('Escape', { isOpen: true }), 'cancel')
   assert.equal(key('Escape'), null)
+})
+
+test('the recent-file menu starts on the previous file only when the current file is first', () => {
+  const keys = ['current', 'previous', 'older']
+  assert.equal(cycleStartIndex(keys, 'current'), 1)
+  assert.equal(cycleStartIndex(keys, 'previous'), 0)
+  assert.equal(cycleStartIndex(keys, null), 0)
+  assert.equal(cycleStartIndex(['only'], 'only'), 0)
+  assert.equal(cycleStartIndex([], null), 0)
 })
