@@ -69,6 +69,7 @@ export interface FakeApiOptions {
   roots?: FakeRoot[]
   activeRootId?: string
   activeRootIds?: string[]
+  unavailableRootIds?: string[]
   files?: Record<string, string>
   binaryFiles?: string[]
   dirs?: string[]
@@ -283,6 +284,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const info = async (): Promise<InfoResponse> => ({
     roots: roots.map((root) => ({ ...root })),
     active: [...activeIds],
+    unavailable: [...(options.unavailableRootIds ?? [])],
     recent: clone(recent),
   })
 

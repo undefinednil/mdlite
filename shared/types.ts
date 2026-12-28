@@ -61,6 +61,8 @@ export interface RootedPath {
 export interface InfoResponse {
   roots: RootEntry[]
   active: string[]
+  /** Root ids whose folder is missing or is no longer a directory. */
+  unavailable: string[]
   recent: RootedPath[]
 }
 

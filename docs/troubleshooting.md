@@ -33,6 +33,19 @@ Remove the app from the Dock and add it back if the old icon remains.
 
 **Fix:** Turn on at least one root. Removing every root is also allowed; the app then shows the open-a-folder screen instead. It does not open a folder picker by itself.
 
+## A Ctrl shortcut switches the input method to Chinese
+
+**Cause:** Windows is switching the input method outside the app. mdlite never changes the input method; it only handles the shortcut key. The usual sources are the IME's own mode-switch key, a CapsLock remap or input-method tool, the Windows input-language hotkey, or Windows restoring the IME mode it remembers for that app window.
+
+**Fix:** Test the physical Ctrl key rather than a CapsLock remap, and watch the language indicator.
+
+- If the indicator changes only when you switch back to the mdlite window, Windows is restoring that window's remembered IME mode. Set the mode to English while the window is focused, or turn off **Let me use a different input method for each app window** in Windows keyboard settings.
+- If `Ctrl+Shift` does it, clear the input-language hotkey: Settings → Time & language → Typing → Advanced keyboard settings → Input language hot keys.
+- If plain Ctrl still switches in another app with mdlite closed, change the IME mode-switch key or set it to **None** (Microsoft Pinyin: Settings → Time & language → Language & region → Chinese → Language options → Microsoft Pinyin → Keyboard options → Keys). With Microsoft Pinyin, `HKCU\Software\Microsoft\InputMethod\Settings\CHS\English Switch Key = 4` means the Ctrl+Space switch is off.
+- If only the CapsLock remap switches it, fix or disable that remap.
+
+In mdlite, Settings → Shortcuts can move the save command to a non-Ctrl key, but that does not fix the other Ctrl shortcuts while an external switch is active.
+
 ## Dropping a file from outside the app does nothing
 
 **Cause:** Tauri's native drag-drop handler is off, or the window does not listen to its drop event. The handler is what reports the OS paths of files dragged in from Finder or Explorer; the webview's HTML5 drop events cannot see those files in Tauri.

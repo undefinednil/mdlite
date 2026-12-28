@@ -19,6 +19,7 @@ test('reads seeded files and builds a sorted tree', async () => {
   assert.deepEqual(await api.info(), {
     roots: [{ id: 'root-1', name: 'vault', path: '/vault', search: true }],
     active: ['root-1'],
+    unavailable: [],
     recent: [],
   })
 
@@ -183,11 +184,12 @@ test('keeps vaults apart by root id', async () => {
   assert.deepEqual(await api.info(), {
     roots: [{ id: 'b', name: 'B', path: '/b', search: true }],
     active: ['b'],
+    unavailable: [],
     recent: [],
   })
 
   await api.removeRoot('b')
-  assert.deepEqual(await api.info(), { roots: [], active: [], recent: [] })
+  assert.deepEqual(await api.info(), { roots: [], active: [], unavailable: [], recent: [] })
 })
 
 test('publishes changed paths until the subscription is removed', async () => {

@@ -347,6 +347,17 @@ impl Config {
         self.roots.clone()
     }
 
+    /// Roots whose folder is gone or is no longer a directory. The app hides
+    /// these from the tree and reports them in Settings instead of failing the
+    /// tree load for every other root.
+    pub fn unavailable_ids(&self) -> Vec<String> {
+        self.roots
+            .iter()
+            .filter(|root| !Path::new(&root.path).is_dir())
+            .map(|root| root.id.clone())
+            .collect()
+    }
+
     pub fn set_active(&mut self, id: &str, active: bool) -> ApiResult<()> {
         if !self.roots.iter().any(|root| root.id == id) {
             return Err(ApiError::not_found("unknown root"));
@@ -726,6 +737,35 @@ mod tests {
         assert_eq!(normalized.settings.line_numbers, "absolute");
         assert_eq!(normalized.settings.tab_size, 1);
         assert_eq!(normalized.settings.indent_width, 8);
+    }
+
+    #[test]
+    fn reports_only_roots_whose_folder_is_missing() {
+        let dir = std::env::temp_dir().join(format!("mdlite-unavailable-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing");
+        let config = Config {
+            roots: vec![
+                RootEntry {
+                    id: "here".into(),
+                    name: "here".into(),
+                    path: dir.to_string_lossy().to_string(),
+                    search: true,
+                },
+                RootEntry {
+                    id: "gone".into(),
+                    name: "gone".into(),
+                    path: missing.to_string_lossy().to_string(),
+                    search: true,
+                },
+            ],
+            active: Some(vec!["here".into(), "gone".into()]),
+            settings: AppSettings::default(),
+        };
+
+        assert_eq!(config.unavailable_ids(), vec!["gone".to_string()]);
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

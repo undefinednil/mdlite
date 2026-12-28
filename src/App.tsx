@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { AbsPath, AppSettings, BundleFile, RelPath, RootEntry, RootedPath, TreeNode } from '../shared/types'
-import { api } from './api'
+import { ApiError, api } from './api'
 import { BundleExportDialog } from './components/BundleExportDialog'
 import { Editor } from './components/Editor'
 import { FileTree, type FileTreeHandle } from './components/FileTree'
@@ -26,6 +26,7 @@ import { onClipboardFailure, readClipboardText, setClipboardPlatform, writeClipb
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
 import { createFileOperations, type FileOperations } from './lib/fileOperations'
 import { createSession, type SessionDialogs, type SessionSnapshot } from './lib/session'
+import type { EditorHistoryMap } from './lib/editorHistory'
 import { useSessionSnapshot } from './lib/useSession'
 import logoUrl from './assets/logo.png'
 import { fileType, isImagePath, isPdfPath } from './lib/fileType'
@@ -58,6 +59,7 @@ import { mainZoomCap, mainZoomLayout, scrollForZoom, stepMainZoom, usesFullMainW
 import { mainBodyClassName } from './lib/mainBody'
 import { openedSurface } from './lib/modalSurface'
 import { resetMaximizedDiagramZoom, stepMaximizedDiagramZoom, wheelMaximizedDiagramZoom } from './lib/markdown'
+import { rootToRefreshAfterSave } from './lib/saveRefresh'
 import { pageMaxWidth } from './lib/pageWidth'
 import { penAvailable } from './lib/pen'
 import {
@@ -183,6 +185,7 @@ export default function App() {
   const [cycle, setCycle] = useState<{ items: RootedPath[]; index: number } | null>(null)
   const [roots, setRoots] = useState<RootEntry[]>([])
   const [activeRootIds, setActiveRootIds] = useState<string[]>([])
+  const [unavailableRootIds, setUnavailableRootIds] = useState<Set<string>>(() => new Set())
   const [focusedRootId, setFocusedRootId] = useState('')
   const [infoReady, setInfoReady] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -243,6 +246,8 @@ export default function App() {
   const fullMainWidthRef = useRef(false)
   const findHitsRef = useRef<HTMLElement[]>([])
   const editorFindRef = useRef<(() => void) | null>(null)
+  // Per-file undo history, shared by every editor instance in this session.
+  const editorHistories = useRef<EditorHistoryMap>(new Map())
   const smoothScrollRef = useRef(createSmoothScroller())
   const topArmedRef = useRef(0)
   const scrollRestoreRef = useRef(0)
@@ -293,6 +298,8 @@ export default function App() {
 
   const activeRootIdsRef = useRef(activeRootIds)
   activeRootIdsRef.current = activeRootIds
+  const unavailableRootIdsRef = useRef(unavailableRootIds)
+  unavailableRootIdsRef.current = unavailableRootIds
   const rootsRef = useRef(roots)
   rootsRef.current = roots
   const externalOpenChainRef = useRef<Promise<void>>(Promise.resolve())
@@ -347,13 +354,17 @@ export default function App() {
   const settingsSeqRef = useRef(0)
   const settingsFlushRef = useRef<(() => void) | null>(null)
 
+  const availableRootIds = useMemo(
+    () => activeRootIds.filter((id) => !unavailableRootIds.has(id)),
+    [activeRootIds, unavailableRootIds],
+  )
   const activeRoots = useMemo(
-    () => roots.filter((root) => activeRootIds.includes(root.id)),
-    [roots, activeRootIds],
+    () => roots.filter((root) => availableRootIds.includes(root.id)),
+    [roots, availableRootIds],
   )
   const searchRoots = useMemo(
-    () => searchableRoots(roots, activeRootIds),
-    [roots, activeRootIds],
+    () => searchableRoots(roots, availableRootIds),
+    [roots, availableRootIds],
   )
   const rootApis = useMemo(
     () => new Map(roots.map((root) => [root.id, api.forRoot(root.id)])),
@@ -382,7 +393,7 @@ export default function App() {
   )
   const focusedRoot = activeRoots.find((root) => root.id === focusedRootId) ?? activeRoots[0] ?? null
   const currentDir = focusedRoot ? currentDirs[focusedRoot.id] ?? relPath('') : relPath('')
-  const visibleRecents = recents.filter((item) => activeRootIds.includes(item.rootId))
+  const visibleRecents = recents.filter((item) => availableRootIds.includes(item.rootId))
 
   const refreshInfo = useCallback(async () => {
     try {
@@ -397,6 +408,7 @@ export default function App() {
       }
       setRoots(info.roots)
       setActiveRootIds(info.active)
+      setUnavailableRootIds(new Set(info.unavailable))
       recentsReadyRef.current = true
       recentsSavedRef.current = info.recent.map(rootedKey).join('\u0000')
       setRecents(info.recent)
@@ -430,10 +442,10 @@ export default function App() {
   }, [settings])
 
   useEffect(() => {
-    if (!activeRootIds.includes(focusedRootId)) {
-      setFocusedRootId(activeRootIds[0] ?? '')
+    if (!availableRootIds.includes(focusedRootId)) {
+      setFocusedRootId(availableRootIds[0] ?? '')
     }
-  }, [activeRootIds, focusedRootId])
+  }, [availableRootIds, focusedRootId])
 
   useEffect(() => {
     if (!infoReady) return
@@ -457,14 +469,27 @@ export default function App() {
       if (!alive) return
       const next: Record<string, TreeNode[]> = {}
       const cut: Record<string, boolean> = {}
+      let otherError: Error | null = null
       for (const result of results) {
         if (result.nodes) {
           next[result.id] = result.nodes
           cut[result.id] = Boolean(result.truncated)
+          continue
+        }
+        if (!(result.error instanceof ApiError) || result.error.kind !== 'not_found') {
+          otherError ??= result.error
         }
       }
       setTrees(next)
       setTruncatedTrees(cut)
+      setUnavailableRootIds((prev) => {
+        const merged = new Set(prev)
+        for (const result of results) {
+          if (result.nodes) merged.delete(result.id)
+          else merged.add(result.id)
+        }
+        return merged
+      })
       for (const [rootId, nodes] of Object.entries(next)) {
         // A cut-off tree cannot prove that a missing file was deleted, so keep
         // its stored data.
@@ -475,8 +500,7 @@ export default function App() {
           // ignore unavailable storage
         }
       }
-      const failed = results.find((result) => result.error)
-      if (failed?.error) setError(failed.error.message)
+      if (otherError) setError(otherError.message)
     })()
     return () => {
       alive = false
@@ -1318,7 +1342,10 @@ export default function App() {
     if (!settingsRef.current.tabsEnabled && !(await confirmSave())) return
     setShowTrash(false)
     setShowSettings(true)
-  }, [confirmSave])
+    // Availability is checked on the native side, so refresh it on every open;
+    // an inactive root can go missing without a tree request noticing.
+    void refreshInfo()
+  }, [confirmSave, refreshInfo])
 
   const closeTrash = useCallback(() => {
     setShowTrash(false)
@@ -1572,7 +1599,11 @@ export default function App() {
   }, [])
 
   const openRecentFiles = useCallback(() => {
-    const items = recentsRef.current.filter((item) => activeRootIdsRef.current.includes(item.rootId))
+    const items = recentsRef.current.filter(
+      (item) =>
+        activeRootIdsRef.current.includes(item.rootId) &&
+        !unavailableRootIdsRef.current.has(item.rootId),
+    )
     if (!items.length) return
     const visible = openedSurface('cycle')
     if (!visible.palette) setPalette(null)
@@ -2430,8 +2461,10 @@ export default function App() {
         return
       }
 
-      const items = (current?.items ?? recentsRef.current).filter((item) =>
-        activeRootIdsRef.current.includes(item.rootId),
+      const items = (current?.items ?? recentsRef.current).filter(
+        (item) =>
+          activeRootIdsRef.current.includes(item.rootId) &&
+          !unavailableRootIdsRef.current.has(item.rootId),
       )
       if (items.length === 0) return
       const direction = action === 'previous' ? -1 : 1
@@ -2501,8 +2534,22 @@ export default function App() {
       const result = await api.forRoot(rootId).tree()
       setTrees((prev) => ({ ...prev, [rootId]: result.nodes }))
       setTruncatedTrees((prev) => ({ ...prev, [rootId]: result.truncated }))
+      setUnavailableRootIds((prev) => {
+        if (!prev.has(rootId)) return prev
+        const next = new Set(prev)
+        next.delete(rootId)
+        return next
+      })
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      setUnavailableRootIds((prev) => {
+        if (prev.has(rootId)) return prev
+        const next = new Set(prev)
+        next.add(rootId)
+        return next
+      })
+      if (!(error instanceof ApiError) || error.kind !== 'not_found') {
+        setError(error instanceof Error ? error.message : String(error))
+      }
     }
   }, [])
 
@@ -2524,10 +2571,11 @@ export default function App() {
   useEffect(() => {
     if (!savedAt) return
     setSavedFlash(true)
-    if (!session.getSnapshot().scratch) setTreeTick((value) => value + 1)
+    const savedRootId = rootToRefreshAfterSave(session.getSnapshot())
+    if (savedRootId) void refreshTree(savedRootId)
     const timer = setTimeout(() => setSavedFlash(false), 2000)
     return () => clearTimeout(timer)
-  }, [savedAt, session])
+  }, [savedAt, session, refreshTree])
 
   useEffect(() => {
     if (!doc || scratch || doc.binary) return
@@ -2843,6 +2891,8 @@ export default function App() {
           key={settings.vimEnabled ? 'vim' : 'plain'}
           value={draft}
           filePath={doc.path}
+          documentKey={`${doc.rootId}:${doc.path}`}
+          histories={editorHistories.current}
           settings={vim}
           vimEnabled={settings.vimEnabled}
           wordWrap={settings.wordWrap}
@@ -3223,6 +3273,7 @@ export default function App() {
               <SettingsView
                 roots={roots}
                 activeIds={activeRootIds}
+                unavailableIds={unavailableRootIds}
                 focusedPath={focusedRoot?.path ?? absPath('')}
                 settings={settings}
                 settingsPath={settingsPath}

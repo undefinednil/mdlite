@@ -29,6 +29,7 @@ type Tab = 'general' | 'roots' | 'editor' | 'vim' | 'shortcuts' | 'about'
 interface Props {
   roots: RootEntry[]
   activeIds: string[]
+  unavailableIds: ReadonlySet<string>
   focusedPath: AbsPath
   settings: AppSettings
   settingsPath: AbsPath
@@ -105,6 +106,7 @@ const REMAP_MODES: { key: VimRemap['mode']; label: string }[] = [
 export function SettingsView({
   roots,
   activeIds,
+  unavailableIds,
   focusedPath,
   settings,
   settingsPath,
@@ -634,19 +636,35 @@ export function SettingsView({
             <ul className="root-list">
               {roots.map((root) => {
                 const active = activeIds.includes(root.id)
+                const unavailable = unavailableIds.has(root.id)
+                const searchable = active && !unavailable
                 return (
-                  <li key={root.id} className={`root-item ${active ? 'active' : ''}`}>
+                  <li
+                    key={root.id}
+                    className={`root-item${active ? ' active' : ''}${unavailable ? ' unavailable' : ''}`}
+                  >
                     <span className={`material-symbols-rounded root-icon ${active ? 'tone-folder' : ''}`}>
-                      {active ? 'folder_open' : 'folder'}
+                      {unavailable ? 'folder_off' : active ? 'folder_open' : 'folder'}
                     </span>
                     <div className="root-body">
                       <div className="root-name">
                         <span className="root-name-text">{root.name}</span>
                         {active && <span className="root-active-badge">{t('active')}</span>}
+                        {unavailable && (
+                          <span className="root-unavailable-badge">{t('Unavailable')}</span>
+                        )}
                       </div>
                       <div className="root-path" title={root.path}>
                         {root.path}
                       </div>
+                      {unavailable && (
+                        <div className="root-warning" role="alert">
+                          <span className="material-symbols-rounded">error</span>
+                          {t(
+                            'This folder is not available on this computer, so it is hidden from the file tree.',
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="root-actions">
                       <label className="root-toggle" title={t('Show this folder in the file tree')}>
@@ -663,11 +681,13 @@ export function SettingsView({
                         </span>
                       </label>
                       <label
-                        className={`root-toggle ${active ? '' : 'disabled'}`}
+                        className={`root-toggle ${searchable ? '' : 'disabled'}`}
                         title={
-                          active
-                            ? 'Include this folder in the file finder and content search'
-                            : 'Turn on the Tree switch to search this folder'
+                          unavailable
+                            ? t('This folder is not available on this computer')
+                            : active
+                              ? 'Include this folder in the file finder and content search'
+                              : 'Turn on the Tree switch to search this folder'
                         }
                       >
                         <span className="root-toggle-label">{t('Search')}</span>
@@ -676,7 +696,7 @@ export function SettingsView({
                             type="checkbox"
                             aria-label={t('Include {name} in search', { name: root.name })}
                             checked={root.search}
-                            disabled={busy || !active}
+                            disabled={busy || !searchable}
                             onChange={() => void run(() => onSetSearch(root.id, !root.search))}
                           />
                           <span className="switch-track" />

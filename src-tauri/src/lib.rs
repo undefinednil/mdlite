@@ -30,6 +30,7 @@ use crate::tree::TreeNode;
 struct InfoResponse {
     roots: Vec<RootEntry>,
     active: Vec<String>,
+    unavailable: Vec<String>,
     recent: Vec<RecentFile>,
 }
 
@@ -212,13 +213,14 @@ fn sync_watchers(app: &AppHandle) {
 
 #[tauri::command]
 fn info(state: State<'_, AppState>) -> ApiResult<InfoResponse> {
-    let (roots, active) = {
+    let (roots, active, unavailable) = {
         let config = state.config.lock().map_err(|_| ApiError::new("state", "lock"))?;
-        (config.list(), config.active_ids())
+        (config.list(), config.active_ids(), config.unavailable_ids())
     };
     Ok(InfoResponse {
         roots,
         active,
+        unavailable,
         recent: state.recent(),
     })
 }
@@ -301,7 +303,7 @@ struct TreeResponse {
 fn tree(state: State<'_, AppState>, root_id: String) -> ApiResult<TreeResponse> {
     let root = root_of(&state, &root_id)?;
     if !root.is_dir() {
-        return Err(ApiError::bad_request("root folder is not available"));
+        return Err(ApiError::not_found("root folder is not available"));
     }
     let settings = state.settings()?;
     // Skipping ignored entries during the walk keeps them from spending the

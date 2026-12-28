@@ -453,7 +453,10 @@ const zh: Record<string, string> = {
   "black hole on": "黑洞开",
   "black hole off": "黑洞关",
   "clipboard on": "剪贴板开",
-  "clipboard off": "剪贴板关"
+  "clipboard off": "剪贴板关",
+  "Unavailable": "不可用",
+  "This folder is not available on this computer": "此文件夹在这台电脑上不可用",
+  "This folder is not available on this computer, so it is hidden from the file tree.": "此文件夹在这台电脑上不可用，因此已从文件树中隐藏。"
 }
 
 const ja: Record<string, string> = {
@@ -887,7 +890,10 @@ const ja: Record<string, string> = {
   "black hole on": "ブラックホール有効",
   "black hole off": "ブラックホール無効",
   "clipboard on": "クリップボード有効",
-  "clipboard off": "クリップボード無効"
+  "clipboard off": "クリップボード無効",
+  "Unavailable": "使用不可",
+  "This folder is not available on this computer": "このフォルダーはこのコンピューターで使用できません",
+  "This folder is not available on this computer, so it is hidden from the file tree.": "このフォルダーはこのコンピューターで使用できないため、ファイルツリーから非表示になっています。"
 }
 
 const dictionaries: Record<'zh' | 'ja', Record<string, string>> = { zh, ja }

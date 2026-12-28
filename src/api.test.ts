@@ -96,7 +96,12 @@ test('file reading, writing and export keep their names and argument keys', asyn
   const doc = { path: 'notes/a.md', content: 'text', mtime: 1, size: 4 }
   const saved = { path: 'notes/a.md', mtime: 2, size: 4 }
   const { client, calls } = createRecordingClient({
-    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault', search: true }], active: ['r1'], recent: [] },
+    info: {
+      roots: [{ id: 'r1', name: 'Notes', path: '/vault', search: true }],
+      active: ['r1'],
+      unavailable: [],
+      recent: [],
+    },
     tree: { nodes: [node], truncated: false },
     read_file: doc,
     write_file: saved,
@@ -238,7 +243,12 @@ test('recent files keep the command name and argument keys', async () => {
 
 test('open and asset URLs resolve against their root', async () => {
   const { client, calls } = createRecordingClient({
-    info: { roots: [{ id: 'r1', name: 'Notes', path: '/vault/', search: true }], active: ['r1'], recent: [] },
+    info: {
+      roots: [{ id: 'r1', name: 'Notes', path: '/vault/', search: true }],
+      active: ['r1'],
+      unavailable: [],
+      recent: [],
+    },
     open_path: null,
     open_url: null,
   })

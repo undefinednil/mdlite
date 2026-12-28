@@ -16,7 +16,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, historyKeymap } from '@codemirror/commands'
 import {
   HighlightStyle,
   bracketMatching,
@@ -30,6 +30,14 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { loadLanguageExtension } from '../lib/languages'
 import { editorKeyExtensions } from '../lib/editorKeys'
+import {
+  clearEditorHistory,
+  createHistoryCompartment,
+  editorHistoryExtension,
+  restoreEditorHistory,
+  saveEditorHistory,
+  type EditorHistoryMap,
+} from '../lib/editorHistory'
 import { editorTheme } from '../lib/editorTheme'
 import { jumpPosition, type JumpTarget } from '../lib/jump'
 import { relativeLineNumbers } from '../lib/relativeLineNumbers'
@@ -130,6 +138,10 @@ const codeBlockBackground = ViewPlugin.fromClass(
 interface Props {
   value: string
   filePath: RelPath
+  /** Root id plus path; the editor history resets when this changes. */
+  documentKey: string
+  /** Per-file undo history, owned by the session so it survives a remount. */
+  histories: EditorHistoryMap
   settings: VimSettings
   vimEnabled: boolean
   wordWrap: boolean
@@ -170,6 +182,8 @@ function indentationExtensions(settings: VimSettings): Extension {
 export function Editor({
   value,
   filePath,
+  documentKey,
+  histories,
   settings,
   vimEnabled,
   wordWrap,
@@ -191,15 +205,17 @@ export function Editor({
   const onMediaRef = useRef(onMedia)
   const shortcutsRef = useRef(shortcuts)
   const mappingsRef = useRef(settings.mappings)
-  const docKeyRef = useRef(filePath)
+  const docKeyRef = useRef(documentKey)
+  const historyKeyRef = useRef(documentKey)
+  const extensionsRef = useRef<readonly Extension[] | null>(null)
   const language = useRef(new Compartment())
+  const historyCompartment = useRef(createHistoryCompartment())
   const gutter = useRef(new Compartment())
   const indentation = useRef(new Compartment())
   const wrap = useRef(new Compartment())
   const indentRef = useRef(indentFor(settings))
   const scrollOffRef = useRef(settings.scrolloff)
   const configured = useRef(false)
-  const languageKey = filePath.match(/\.[^./\\]+$/)?.[0] ?? ''
 
   valueRef.current = value
   onChangeRef.current = onChange
@@ -207,19 +223,18 @@ export function Editor({
   onMediaRef.current = onMedia
   shortcutsRef.current = shortcuts
   mappingsRef.current = settings.mappings
-  docKeyRef.current = filePath
+  docKeyRef.current = documentKey
   indentRef.current = indentFor(settings)
   scrollOffRef.current = settings.scrolloff
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    let destroyed = false
 
     const extensions = [
       gutter.current.of(gutterExtensions(settings)),
       highlightSpecialChars(),
-      history(),
+      historyCompartment.current.of(editorHistoryExtension()),
       drawSelection(),
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
@@ -300,6 +315,7 @@ export function Editor({
         },
       }),
     ]
+    extensionsRef.current = extensions
 
     const view = new EditorView({
       state: EditorState.create({
@@ -310,6 +326,7 @@ export function Editor({
       parent: host,
     })
 
+    restoreEditorHistory(histories, documentKey, valueRef.current, extensions, view)
     viewRef.current = view
     const detachVim = attachVim(view, () => onSaveRef.current())
     if (focusRef) focusRef.current = () => view.focus()
@@ -331,15 +348,10 @@ export function Editor({
       }
     }
 
-    loadLanguageExtension(filePath)
-      .then((extension) => {
-        if (destroyed) return
-        view.dispatch({ effects: language.current.reconfigure(extension) })
-      })
-      .catch(() => {})
-
     return () => {
-      destroyed = true
+      // Keep the current file's undo stack when the editor goes away, so the
+      // reading view, Settings, Trash and the Vim toggle do not drop it.
+      saveEditorHistory(histories, historyKeyRef.current, view)
       detachVim()
       if (focusRef) focusRef.current = null
       if (findRef) findRef.current = null
@@ -347,7 +359,22 @@ export function Editor({
       view.destroy()
       viewRef.current = null
     }
-  }, [languageKey, focusRef, findRef])
+  }, [focusRef, findRef, histories])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    let alive = true
+    loadLanguageExtension(filePath)
+      .then((extension) => {
+        if (!alive) return
+        view.dispatch({ effects: language.current.reconfigure(extension) })
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [filePath])
 
   useEffect(() => {
     if (!configured.current) {
@@ -375,13 +402,29 @@ export function Editor({
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
+    if (historyKeyRef.current !== documentKey) {
+      // Each file keeps its own history. Store the old one before swapping in
+      // the new state, so switching back restores the other file's undo stack.
+      saveEditorHistory(histories, historyKeyRef.current, view)
+      historyKeyRef.current = documentKey
+      const extensions = extensionsRef.current
+      if (extensions) {
+        restoreEditorHistory(histories, documentKey, value, extensions, view)
+      }
+      return
+    }
     const current = view.state.doc.toString()
     if (value === current) return
     view.dispatch({
       changes: { from: 0, to: current.length, insert: value },
+      annotations: Transaction.addToHistory.of(false),
       userEvent: 'input.sync',
     })
-  }, [value])
+    // This value came from outside the editor (a disk reload or a discard), so
+    // its history must not undo into the previous version of the document.
+    clearEditorHistory(view, historyCompartment.current)
+    histories.delete(documentKey)
+  }, [value, documentKey, histories])
 
   useEffect(() => {
     if (!jump) return

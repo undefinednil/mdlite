@@ -225,6 +225,7 @@ export function createDesktopApi(client: ApiClient = tauriClient): Api {
     return {
       roots: adopted.roots,
       active: adopted.active,
+      unavailable: [...data.unavailable],
       recent: data.recent.map((entry) => rootedPath(entry.rootId, relPath(entry.path))),
     }
   }

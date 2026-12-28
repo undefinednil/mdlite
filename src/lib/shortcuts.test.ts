@@ -145,6 +145,13 @@ test('keeps meta and ctrl distinct', () => {
   assert.equal(matchesBinding('meta+f', event({ key: 'f', metaKey: true })), true)
 })
 
+test('a plain Control key matches no command', () => {
+  const control = event({ key: 'Control', ctrlKey: true })
+  for (const command of SHORTCUT_COMMANDS) {
+    assert.equal(matchesCommand({}, command.id, control), false, command.id)
+  }
+})
+
 test('matches the restored control defaults', () => {
   assert.equal(
     matchesBinding('ctrl+shift+e', event({ key: 'E', ctrlKey: true, shiftKey: true })),
