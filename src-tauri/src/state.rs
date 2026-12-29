@@ -576,10 +576,14 @@ mod tests {
         assert_eq!(config.settings.line_numbers, "absolute");
         assert!(config.settings.show_line_numbers);
         assert_eq!(config.settings.language, "en");
-        assert_eq!(config.settings.font_family, "");
-        assert_eq!(config.settings.code_font_family, "");
-        assert_eq!(config.settings.ui_font_family, "");
-        assert_eq!(config.settings.ui_font_size, 0);        assert!(config.settings.vim_delete_to_blackhole);
+        assert!(config.settings.view_font_family.is_empty());
+        assert!(config.settings.edit_font_family.is_empty());
+        assert!(config.settings.code_font_family.is_empty());
+        assert_eq!(config.settings.view_font_size, 0);
+        assert_eq!(config.settings.edit_font_size, 0);
+        assert!(config.settings.ui_font_family.is_empty());
+        assert_eq!(config.settings.ui_font_size, 0);
+        assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
         assert!(config.settings.shortcuts.is_empty());
         assert_eq!(config.settings.diagram_max_height, 80);
@@ -606,9 +610,12 @@ mod tests {
         assert_eq!(config.settings.line_numbers, "absolute");
         assert!(config.settings.show_line_numbers);
         assert_eq!(config.settings.language, "en");
-        assert_eq!(config.settings.font_size, 0);
-        assert_eq!(config.settings.code_font_family, "");
-        assert_eq!(config.settings.ui_font_family, "");
+        assert_eq!(config.settings.view_font_size, 0);
+        assert_eq!(config.settings.edit_font_size, 0);
+        assert!(config.settings.view_font_family.is_empty());
+        assert!(config.settings.edit_font_family.is_empty());
+        assert!(config.settings.code_font_family.is_empty());
+        assert!(config.settings.ui_font_family.is_empty());
         assert_eq!(config.settings.ui_font_size, 0);
         assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
@@ -659,8 +666,14 @@ mod tests {
         assert!(raw.contains("\"lineNumbers\""));
         assert!(raw.contains("\"wordWrap\""));
         assert!(raw.contains("\"codeFontFamily\""));
+        assert!(raw.contains("\"viewFontFamily\""));
+        assert!(raw.contains("\"editFontFamily\""));
+        assert!(raw.contains("\"viewFontSize\""));
+        assert!(raw.contains("\"editFontSize\""));
         assert!(raw.contains("\"uiFontFamily\""));
         assert!(raw.contains("\"uiFontSize\""));
+        assert!(!raw.contains("\"fontFamily\""));
+        assert!(!raw.contains("\"fontSize\""));
         assert!(raw.contains("\"pdfThumbnails\""));
         assert!(raw.contains("\"settings\""));
         let loaded: Config = serde_json::from_str(&raw).unwrap();
@@ -698,7 +711,7 @@ mod tests {
         }"#;
         let config: Config = serde_json::from_str(raw).unwrap();
         assert_eq!(config.active, Some(vec!["a".to_string(), "b".to_string()]));
-        assert_eq!(config.settings.code_font_family, "");
+        assert_eq!(config.settings.code_font_family, Vec::<String>::new());
 
         let legacy: Config = serde_json::from_str(
             r#"{"roots":[{"id":"a","name":"notes","path":"/tmp/a"},{"id":"b","name":"work","path":"/tmp/b"}]}"#,
@@ -727,7 +740,7 @@ mod tests {
         settings.line_numbers = "Elsewhere".into();
         settings.tab_size = 0;
         settings.indent_width = 99;
-        settings.ui_font_family = "  Georgia  ".into();
+        settings.ui_font_family = vec!["  Georgia  ".into()];
         settings.ui_font_size = 30;
         let config = Config {
             roots: vec![RootEntry {
@@ -744,7 +757,7 @@ mod tests {
         assert_eq!(normalized.settings.line_numbers, "absolute");
         assert_eq!(normalized.settings.tab_size, 1);
         assert_eq!(normalized.settings.indent_width, 8);
-        assert_eq!(normalized.settings.ui_font_family, "Georgia");
+        assert_eq!(normalized.settings.ui_font_family, vec!["Georgia"]);
         assert_eq!(normalized.settings.ui_font_size, 0);
     }
 

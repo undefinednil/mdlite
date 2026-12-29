@@ -30,6 +30,39 @@ test('a fragment without a doctype or body still gets the base and the script', 
   assert.ok(doc.includes('applyZoom'))
 })
 
+test('the reading font is a default before the page styles', () => {
+  const doc = htmlDocument(
+    '<!doctype html><html><head><style>body{font-family:Georgia}</style></head><body>x</body></html>',
+    'asset://localhost//root/',
+    { family: '"Inter", sans-serif', size: '15.5px' },
+  )
+  assert.ok(
+    doc.includes(
+      '<style data-mdlite-font>html,body{font-family:"Inter", sans-serif;font-size:15.5px;}</style>',
+    ),
+  )
+  assert.ok(doc.indexOf('data-mdlite-font') < doc.indexOf('body{font-family:Georgia}'))
+})
+
+test('an unsafe font family is dropped from the style', () => {
+  const doc = htmlDocument('<p>hi</p>', 'asset://localhost//root/', {
+    family: '</style><script>x</script>',
+    size: '12px',
+  })
+  assert.ok(!doc.includes('<script>x'))
+  assert.ok(!doc.includes('font-family'))
+  assert.ok(doc.includes('font-size:12px'))
+})
+
+test('a missing or empty font adds no style', () => {
+  assert.ok(!htmlDocument('<p>hi</p>', 'asset://localhost//root/').includes('data-mdlite-font'))
+  assert.ok(
+    !htmlDocument('<p>hi</p>', 'asset://localhost//root/', { family: '', size: '' }).includes(
+      'data-mdlite-font',
+    ),
+  )
+})
+
 test('the preview script carries the find bridge', () => {
   const doc = htmlDocument('<p>hi</p>', 'asset://localhost//root/')
   assert.ok(doc.includes('find-result'))

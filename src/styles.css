@@ -19,7 +19,7 @@
   /* Set by App.tsx from the Interface font and size settings. */
   --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --ui-scale: 1;
-  /* The built-in reading stack, used when the Text font setting is Default. */
+  /* The built-in reading stack, used when the Reading font list is empty. */
   --reading-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -173,6 +173,11 @@ button {
   background: var(--accent-soft);
   border-color: transparent;
   color: var(--accent);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .tree {
@@ -1773,8 +1778,8 @@ button {
   margin: 0 auto;
   padding: 44px 48px 140px;
   line-height: 1.7;
-  font-family: var(--text-font, var(--reading-font));
-  font-size: var(--text-size, 15.5px);
+  font-family: var(--view-font, var(--reading-font));
+  font-size: var(--view-size, 15.5px);
   color: #24292f;
 }
 
@@ -1958,7 +1963,7 @@ button {
   width: 100%;
   max-width: 100%;
   margin: 1.2em 0;
-  /* 0.87em keeps the 13.5px default and follows the Text size setting. */
+  /* 0.87em keeps the 13.5px default and follows the reading text size. */
   font-size: 0.87em;
 }
 
@@ -2544,6 +2549,39 @@ button {
 
 .setting-select {
   flex: 0 1 220px;
+}
+
+.font-list {
+  display: flex;
+  flex: 0 1 380px;
+  min-width: 240px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.font-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.font-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.font-rank {
+  flex: none;
+  width: 16px;
+  color: var(--fg-muted);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.font-add {
+  align-self: flex-start;
 }
 
 .setting-buttons {

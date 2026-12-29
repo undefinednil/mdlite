@@ -20,7 +20,7 @@ import { DialogHost } from './components/DialogHost'
 import { FindBar } from './components/FindBar'
 import { PenOverlay } from './components/PenOverlay'
 import { defaultAppSettings } from './lib/settings'
-import { clampTextSize, fontFamilyValue, uiTextVars } from './lib/textFont'
+import { clampTextSize, DEFAULT_VIEW_TEXT_SIZE, fontFamilyListValue, MONO_FONT_STACK, TEXT_FONT_STACK, uiTextVars } from './lib/textFont'
 import { setLocale, t } from './lib/i18n'
 import { onClipboardFailure, readClipboardText, setClipboardPlatform, writeClipboardHtml, writeClipboardText } from './lib/clipboard'
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
@@ -358,7 +358,7 @@ export default function App() {
   // read them too.
   useEffect(() => {
     const root = document.documentElement
-    const vars = uiTextVars(settings.uiFontFamily ?? '', settings.uiFontSize ?? 0)
+    const vars = uiTextVars(settings.uiFontFamily ?? [], settings.uiFontSize ?? 0)
     for (const [name, value] of Object.entries(vars)) {
       if (value) root.style.setProperty(name, value)
       else root.style.removeProperty(name)
@@ -2782,6 +2782,17 @@ export default function App() {
   const showPen = penEnabled && settings.showPenButton
   const tabsShown = settings.tabsEnabled && tabs.length > 0
 
+  const viewFont = fontFamilyListValue(settings.viewFontFamily ?? [], TEXT_FONT_STACK)
+  const editFont = fontFamilyListValue(settings.editFontFamily ?? [], MONO_FONT_STACK)
+  const codeFont = fontFamilyListValue(settings.codeFontFamily ?? [], MONO_FONT_STACK)
+  const viewSize = clampTextSize(settings.viewFontSize ?? 0)
+  const editSize = clampTextSize(settings.editFontSize ?? 0)
+  // The HTML preview has no stylesheet of ours, so it needs the resolved stack.
+  const htmlFont = {
+    family: viewFont || TEXT_FONT_STACK,
+    size: `${viewSize || DEFAULT_VIEW_TEXT_SIZE}px`,
+  }
+
   const body = (() => {
     if (showTrash) {
       return (
@@ -2928,6 +2939,8 @@ export default function App() {
           rootApi={docApi!}
           content={draft}
           changeTick={changeTick}
+          fontFamily={htmlFont.family}
+          fontSize={htmlFont.size}
           initialScrollRatio={
             scrollRatios.current.get(rootedKey({ rootId: doc.rootId, path: doc.path })) ?? 0
           }
@@ -2979,9 +2992,6 @@ export default function App() {
   const mainBodyStyle: CSSProperties =
     paneWidth > 0 ? { paddingLeft: layout.padding, paddingRight: layout.padding } : {}
 
-  const textFont = fontFamilyValue(settings.fontFamily ?? '')
-  const codeFont = fontFamilyValue(settings.codeFontFamily ?? '')
-  const textSize = clampTextSize(settings.fontSize ?? 0)
   setLocale(settings.language)
 
   return (
@@ -2992,9 +3002,11 @@ export default function App() {
           '--main-width': `${settings.mainWidth ?? 80}%`,
           '--sidebar-width': `${sidebarWidth}px`,
           '--diagram-max-height': `${settings.diagramMaxHeight ?? 80}vh`,
-          ...(textFont ? { '--text-font': textFont } : {}),
+          ...(viewFont ? { '--view-font': viewFont } : {}),
+          ...(editFont ? { '--edit-font': editFont } : {}),
           ...(codeFont ? { '--code-font': codeFont } : {}),
-          ...(textSize ? { '--text-size': `${textSize}px` } : {}),
+          ...(viewSize ? { '--view-size': `${viewSize}px` } : {}),
+          ...(editSize ? { '--edit-size': `${editSize}px` } : {}),
         } as CSSProperties
       }
     >

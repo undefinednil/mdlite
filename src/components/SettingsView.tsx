@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import type { AbsPath, AppSettings, FontInfo, RootEntry, VimRemap } from '../../shared/types'
 import { api } from '../api'
+import { FontListEditor } from './FontListEditor'
 import { askConfirm, isDialogOpen } from '../lib/dialogs'
 import { LOCALES, t } from '../lib/i18n'
 import { clampTextSize, clampUiTextSize, monospaceFontNames } from '../lib/textFont'
@@ -48,7 +49,7 @@ const TABS: { key: Tab; label: string; icon: string; title: string; subtitle: st
     label: 'General',
     icon: 'palette',
     title: 'General',
-    subtitle: 'Language, the interface and reading text, and your settings file.',
+    subtitle: 'Language, the interface, reading and editor text, and your settings file.',
   },
   {
     key: 'roots',
@@ -513,33 +514,23 @@ export function SettingsView({
                 <div className="setting-copy">
                   <div className="setting-title">{t('Interface font')}</div>
                   <p className="setting-help">
-                    {t('Used by the sidebar, menus, dialogs and settings. Only fonts installed on this machine are listed.')}
+                    {t('Used by the sidebar, menus, dialogs and settings. The first font wins; the next ones fill missing characters. Only fonts installed on this machine are listed.')}
                   </p>
                 </div>
-                <select
-                  className="text-input setting-select"
-                  aria-label={t('Interface font')}
-                  value={draft.uiFontFamily ?? ''}
-                  onChange={(event) =>
-                    update((current) => ({ ...current, uiFontFamily: event.target.value }))
+                <FontListEditor
+                  label={t('Interface font')}
+                  value={draft.uiFontFamily ?? []}
+                  fonts={fontFamilies}
+                  onChange={(uiFontFamily) =>
+                    update((current) => ({ ...current, uiFontFamily }))
                   }
-                >
-                  <option value="">{t('Default')}</option>
-                  {(draft.uiFontFamily ?? '') && !fontFamilies.includes(draft.uiFontFamily) ? (
-                    <option value={draft.uiFontFamily}>{draft.uiFontFamily}</option>
-                  ) : null}
-                  {fontFamilies.map((font) => (
-                    <option key={font} value={font}>
-                      {font}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="setting-row">
                 <div className="setting-copy">
                   <div className="setting-title">{t('Interface text size')}</div>
                   <p className="setting-help">
-                    {t('Scales the sidebar, menus, dialogs and settings. The reading view and the editor keep their own Text size setting.')}
+                    {t('Scales the sidebar, menus, dialogs and settings. The reading view and the editor keep their own sizes.')}
                   </p>
                 </div>
                 <select
@@ -565,30 +556,92 @@ export function SettingsView({
             </section>
 
             <section className="settings-section">
-              <h2 className="settings-section-title">{t('Reading and editor text')}</h2>
+              <h2 className="settings-section-title">{t('Reading view')}</h2>
               <div className="setting-list">
               <div className="setting-row">
                 <div className="setting-copy">
-                  <div className="setting-title">{t('Text font')}</div>
+                  <div className="setting-title">{t('Reading font')}</div>
                   <p className="setting-help">
-                    {t('Used by the reading view and the editor. Only fonts installed on this machine are listed.')}
+                    {t('Used by the reading view and the HTML preview. The first font wins; the next ones fill missing characters. Only fonts installed on this machine are listed.')}
+                  </p>
+                </div>
+                <FontListEditor
+                  label={t('Reading font')}
+                  value={draft.viewFontFamily ?? []}
+                  fonts={fontFamilies}
+                  onChange={(viewFontFamily) =>
+                    update((current) => ({ ...current, viewFontFamily }))
+                  }
+                />
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Reading text size')}</div>
+                  <p className="setting-help">
+                    {t('Default keeps the reading view’s built-in size.')}
                   </p>
                 </div>
                 <select
                   className="text-input setting-select"
-                  aria-label={t('Text font')}
-                  value={draft.fontFamily ?? ''}
+                  aria-label={t('Reading text size')}
+                  value={clampTextSize(draft.viewFontSize ?? 0) || ''}
                   onChange={(event) =>
-                    update((current) => ({ ...current, fontFamily: event.target.value }))
+                    update((current) => ({
+                      ...current,
+                      viewFontSize: clampTextSize(Number(event.target.value)),
+                    }))
                   }
                 >
                   <option value="">{t('Default')}</option>
-                  {(draft.fontFamily ?? '') && !fontFamilies.includes(draft.fontFamily) ? (
-                    <option value={draft.fontFamily}>{draft.fontFamily}</option>
-                  ) : null}
-                  {fontFamilies.map((font) => (
-                    <option key={font} value={font}>
-                      {font}
+                  {TEXT_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}px
+                    </option>
+                  ))}
+                </select>
+              </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Editor')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Editor font')}</div>
+                  <p className="setting-help">
+                    {t('Used by the editor. The built-in monospace font is the default. Only fonts installed on this machine are listed.')}
+                  </p>
+                </div>
+                <FontListEditor
+                  label={t('Editor font')}
+                  value={draft.editFontFamily ?? []}
+                  fonts={fontFamilies}
+                  onChange={(editFontFamily) =>
+                    update((current) => ({ ...current, editFontFamily }))
+                  }
+                />
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Editor text size')}</div>
+                  <p className="setting-help">{t('Default keeps the editor’s built-in size.')}</p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Editor text size')}
+                  value={clampTextSize(draft.editFontSize ?? 0) || ''}
+                  onChange={(event) =>
+                    update((current) => ({
+                      ...current,
+                      editFontSize: clampTextSize(Number(event.target.value)),
+                    }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {TEXT_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}px
                     </option>
                   ))}
                 </select>
@@ -600,48 +653,14 @@ export function SettingsView({
                     {t('Used by code blocks in the reading view and the editor. Only monospace fonts installed on this machine are listed.')}
                   </p>
                 </div>
-                <select
-                  className="text-input setting-select"
-                  aria-label={t('Code font')}
-                  value={draft.codeFontFamily ?? ''}
-                  onChange={(event) =>
-                    update((current) => ({ ...current, codeFontFamily: event.target.value }))
+                <FontListEditor
+                  label={t('Code font')}
+                  value={draft.codeFontFamily ?? []}
+                  fonts={monoFamilies}
+                  onChange={(codeFontFamily) =>
+                    update((current) => ({ ...current, codeFontFamily }))
                   }
-                >
-                  <option value="">{t('Default')}</option>
-                  {(draft.codeFontFamily ?? '') && !monoFamilies.includes(draft.codeFontFamily) ? (
-                    <option value={draft.codeFontFamily}>{draft.codeFontFamily}</option>
-                  ) : null}
-                  {monoFamilies.map((font) => (
-                    <option key={font} value={font}>
-                      {font}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="setting-row">
-                <div className="setting-copy">
-                  <div className="setting-title">{t('Text size')}</div>
-                  <p className="setting-help">{t('Default keeps the size each view already uses.')}</p>
-                </div>
-                <select
-                  className="text-input setting-select"
-                  aria-label={t('Text size')}
-                  value={clampTextSize(draft.fontSize ?? 0) || ''}
-                  onChange={(event) =>
-                    update((current) => ({
-                      ...current,
-                      fontSize: clampTextSize(Number(event.target.value)),
-                    }))
-                  }
-                >
-                  <option value="">{t('Default')}</option>
-                  {TEXT_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}px
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               </div>
             </section>

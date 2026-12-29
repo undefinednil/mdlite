@@ -114,10 +114,12 @@ export interface AppSettings {
   searchUseGitignore: boolean
   pdfThumbnails: boolean
   language: Locale
-  fontFamily: string
-  codeFontFamily: string
-  fontSize: number
-  uiFontFamily: string
+  viewFontFamily: string[]
+  editFontFamily: string[]
+  codeFontFamily: string[]
+  viewFontSize: number
+  editFontSize: number
+  uiFontFamily: string[]
   uiFontSize: number
   tabsEnabled: boolean
   tabLimit: boolean

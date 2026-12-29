@@ -23,6 +23,8 @@ const MAX_FONT_SIZE: u32 = 48;
 const MIN_UI_FONT_SIZE: u32 = 11;
 const MAX_UI_FONT_SIZE: u32 = 18;
 const MAX_FONT_FAMILY_CHARS: usize = 120;
+/// Matches MAX_FONT_FAMILIES in src/lib/textFont.ts.
+const MAX_FONT_FAMILIES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,11 +66,22 @@ pub struct AppSettings {
     pub search_use_gitignore: bool,
     pub pdf_thumbnails: bool,
     pub language: String,
-    pub font_family: String,
-    pub code_font_family: String,
-    pub font_size: u32,
-    pub ui_font_family: String,
+    #[serde(default, deserialize_with = "font_list")]
+    pub view_font_family: Vec<String>,
+    #[serde(default, deserialize_with = "font_list")]
+    pub edit_font_family: Vec<String>,
+    #[serde(default, deserialize_with = "font_list")]
+    pub code_font_family: Vec<String>,
+    pub view_font_size: u32,
+    pub edit_font_size: u32,
+    #[serde(default, deserialize_with = "font_list")]
+    pub ui_font_family: Vec<String>,
     pub ui_font_size: u32,
+    /// Older configs stored one reading font and one shared size.
+    #[serde(rename = "fontFamily", default, skip_serializing)]
+    legacy_font_family: String,
+    #[serde(rename = "fontSize", default, skip_serializing)]
+    legacy_font_size: u32,
     pub tabs_enabled: bool,
     pub tab_limit: bool,
     pub shortcuts: BTreeMap<String, String>,
@@ -103,11 +116,15 @@ impl Default for AppSettings {
             search_use_gitignore: true,
             pdf_thumbnails: true,
             language: "en".to_string(),
-            font_family: String::new(),
-            code_font_family: String::new(),
-            font_size: 0,
-            ui_font_family: String::new(),
+            view_font_family: Vec::new(),
+            edit_font_family: Vec::new(),
+            code_font_family: Vec::new(),
+            view_font_size: 0,
+            edit_font_size: 0,
+            ui_font_family: Vec::new(),
             ui_font_size: 0,
+            legacy_font_family: String::new(),
+            legacy_font_size: 0,
             tabs_enabled: true,
             tab_limit: false,
             shortcuts: BTreeMap::new(),
@@ -117,6 +134,66 @@ impl Default for AppSettings {
 
 fn default_true() -> bool {
     true
+}
+
+/// A font list used to be one family name. Accept both shapes so an older
+/// config or settings file still loads.
+fn font_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(name) => vec![name],
+        OneOrMany::Many(names) => names,
+    })
+}
+
+/// Trim each name, drop blanks, duplicates and names that cannot sit in a
+/// quoted CSS string, then cap the list.
+fn trim_font_list(list: Vec<String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for name in list {
+        let name = name.trim().to_string();
+        if name.is_empty()
+            || name.chars().count() > MAX_FONT_FAMILY_CHARS
+            || name.chars().any(|ch| ch == '<' || ch.is_control())
+        {
+            continue;
+        }
+        if kept.iter().any(|entry| entry == &name) {
+            continue;
+        }
+        kept.push(name);
+        if kept.len() >= MAX_FONT_FAMILIES {
+            break;
+        }
+    }
+    kept
+}
+
+/// Empty rows are allowed while the picker is edited. `repair` drops them on
+/// the next load.
+fn check_font_list(list: &[String], label: &str) -> ApiResult<()> {
+    if list.len() > MAX_FONT_FAMILIES {
+        return Err(ApiError::bad_request(format!(
+            "{label} font list is too long"
+        )));
+    }
+    if list
+        .iter()
+        .any(|name| name.chars().count() > MAX_FONT_FAMILY_CHARS)
+    {
+        return Err(ApiError::bad_request(format!(
+            "{label} font family is too long"
+        )));
+    }
+    Ok(())
 }
 
 fn valid_remap_mode(mode: &str) -> bool {
@@ -210,20 +287,30 @@ impl AppSettings {
         if !valid_locale(&self.language) {
             self.language = "en".to_string();
         }
-        self.font_family = self.font_family.trim().to_string();
-        if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            self.font_family = String::new();
+        self.view_font_family = trim_font_list(std::mem::take(&mut self.view_font_family));
+        self.edit_font_family = trim_font_list(std::mem::take(&mut self.edit_font_family));
+        self.code_font_family = trim_font_list(std::mem::take(&mut self.code_font_family));
+        self.ui_font_family = trim_font_list(std::mem::take(&mut self.ui_font_family));
+        if self.view_font_family.is_empty() && !self.legacy_font_family.trim().is_empty() {
+            self.view_font_family = trim_font_list(vec![self.legacy_font_family.clone()]);
         }
-        self.code_font_family = self.code_font_family.trim().to_string();
-        if self.code_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            self.code_font_family = String::new();
+        self.legacy_font_family.clear();
+        if self.view_font_size == 0 {
+            self.view_font_size = self.legacy_font_size;
         }
-        if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
-            self.font_size = 0;
+        if self.edit_font_size == 0 {
+            self.edit_font_size = self.legacy_font_size;
         }
-        self.ui_font_family = self.ui_font_family.trim().to_string();
-        if self.ui_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            self.ui_font_family = String::new();
+        self.legacy_font_size = 0;
+        if self.view_font_size != 0
+            && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.view_font_size)
+        {
+            self.view_font_size = 0;
+        }
+        if self.edit_font_size != 0
+            && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.edit_font_size)
+        {
+            self.edit_font_size = 0;
         }
         if self.ui_font_size != 0
             && !(MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE).contains(&self.ui_font_size)
@@ -285,14 +372,23 @@ impl AppSettings {
         if !valid_locale(&self.language) {
             return Err(ApiError::bad_request("unknown language"));
         }
-        if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
-            return Err(ApiError::bad_request("font size must be 0 or between 8 and 48"));
+        check_font_list(&self.view_font_family, "reading")?;
+        check_font_list(&self.edit_font_family, "editor")?;
+        check_font_list(&self.code_font_family, "code")?;
+        check_font_list(&self.ui_font_family, "interface")?;
+        if self.view_font_size != 0
+            && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.view_font_size)
+        {
+            return Err(ApiError::bad_request(
+                "reading font size must be 0 or between 8 and 48",
+            ));
         }
-        if self.font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            return Err(ApiError::bad_request("font family is too long"));
-        }
-        if self.code_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            return Err(ApiError::bad_request("code font family is too long"));
+        if self.edit_font_size != 0
+            && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.edit_font_size)
+        {
+            return Err(ApiError::bad_request(
+                "editor font size must be 0 or between 8 and 48",
+            ));
         }
         if self.ui_font_size != 0
             && !(MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE).contains(&self.ui_font_size)
@@ -300,9 +396,6 @@ impl AppSettings {
             return Err(ApiError::bad_request(
                 "interface font size must be 0 or between 11 and 18",
             ));
-        }
-        if self.ui_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
-            return Err(ApiError::bad_request("interface font family is too long"));
         }
 
         if self.vim_remaps.len() > MAX_REMAPS {
@@ -395,10 +488,12 @@ mod tests {
         assert!(settings.search_use_gitignore);
         assert!(settings.pdf_thumbnails);
         assert_eq!(settings.language, "en");
-        assert_eq!(settings.font_family, "");
-        assert_eq!(settings.code_font_family, "");
-        assert_eq!(settings.font_size, 0);
-        assert_eq!(settings.ui_font_family, "");
+        assert!(settings.view_font_family.is_empty());
+        assert!(settings.edit_font_family.is_empty());
+        assert!(settings.code_font_family.is_empty());
+        assert_eq!(settings.view_font_size, 0);
+        assert_eq!(settings.edit_font_size, 0);
+        assert!(settings.ui_font_family.is_empty());
         assert_eq!(settings.ui_font_size, 0);
         assert!(settings.vim_remaps.is_empty());
         assert!(settings.shortcuts.is_empty());
@@ -417,6 +512,10 @@ mod tests {
         }
         assert_eq!(value["vimDeleteToBlackhole"], serde_json::json!(true));
         assert_eq!(value["vimUseSystemClipboard"], serde_json::json!(true));
+        assert!(value.get("fontFamily").is_none());
+        assert!(value.get("fontSize").is_none());
+        assert_eq!(value["viewFontFamily"], serde_json::json!([]));
+        assert_eq!(value["editFontSize"], serde_json::json!(0));
     }
 
     #[test]
@@ -428,9 +527,20 @@ mod tests {
         settings.tab_size = 0;
         settings.indent_width = 99;
         settings.scroll_off = 999;
-        settings.font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
-        settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
-        settings.ui_font_family = "  x  ".into();
+        settings.view_font_family = vec![
+            "  Georgia  ".into(),
+            "".into(),
+            "Georgia".into(),
+            "x".repeat(MAX_FONT_FAMILY_CHARS + 1),
+            "Bad<Name".into(),
+        ];
+        settings.edit_font_family = (0..MAX_FONT_FAMILIES + 2)
+            .map(|index| format!("F{index}"))
+            .collect();
+        settings.code_font_family = vec!["Menlo".into()];
+        settings.ui_font_family = vec!["  x  ".into()];
+        settings.view_font_size = 99;
+        settings.edit_font_size = 7;
         settings.ui_font_size = 99;
         let repaired = settings.repair();
         assert_eq!(repaired.main_width, 100);
@@ -439,9 +549,12 @@ mod tests {
         assert_eq!(repaired.tab_size, MIN_TAB_SIZE);
         assert_eq!(repaired.indent_width, MAX_TAB_SIZE);
         assert_eq!(repaired.scroll_off, 50);
-        assert_eq!(repaired.font_family, "");
-        assert_eq!(repaired.code_font_family, "");
-        assert_eq!(repaired.ui_font_family, "x");
+        assert_eq!(repaired.view_font_family, vec!["Georgia"]);
+        assert_eq!(repaired.edit_font_family.len(), MAX_FONT_FAMILIES);
+        assert_eq!(repaired.code_font_family, vec!["Menlo"]);
+        assert_eq!(repaired.ui_font_family, vec!["x"]);
+        assert_eq!(repaired.view_font_size, 0);
+        assert_eq!(repaired.edit_font_size, 0);
         assert_eq!(repaired.ui_font_size, 0);
 
         let mut settings = AppSettings::default();
@@ -473,7 +586,25 @@ mod tests {
         assert!(settings.sanitize().is_err());
 
         let mut settings = AppSettings::default();
-        settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
+        settings.code_font_family = vec!["x".repeat(MAX_FONT_FAMILY_CHARS + 1)];
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.ui_font_family = vec!["x".repeat(MAX_FONT_FAMILY_CHARS + 1)];
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.view_font_family = (0..MAX_FONT_FAMILIES + 1)
+            .map(|index| format!("F{index}"))
+            .collect();
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.view_font_size = MAX_FONT_SIZE + 1;
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.edit_font_size = MIN_FONT_SIZE - 1;
         assert!(settings.sanitize().is_err());
 
         let mut settings = AppSettings::default();
@@ -485,10 +616,7 @@ mod tests {
         assert!(settings.sanitize().is_err());
 
         let mut settings = AppSettings::default();
-        settings.ui_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
-        assert!(settings.sanitize().is_err());
-
-        let mut settings = AppSettings::default();
+        settings.edit_font_family = vec!["".into(), "Menlo".into()];
         settings.ui_font_size = MAX_UI_FONT_SIZE;
         assert!(settings.sanitize().is_ok());
     }
@@ -511,14 +639,18 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"vimEnabled":true,"fontSize":99,"uiFontSize":99,"uiFontFamily":"   ","language":"fr","lineNumbers":"off"}"#,
+            r#"{"vimEnabled":true,"fontFamily":"Georgia","fontSize":14,"codeFontFamily":"Menlo","uiFontFamily":"Arial","uiFontSize":99,"language":"fr","lineNumbers":"off"}"#,
         )
         .unwrap();
         let settings = read_settings_file(&path).unwrap();
         assert!(settings.vim_enabled);
-        assert_eq!(settings.font_size, 0);
+        assert_eq!(settings.view_font_family, vec!["Georgia"]);
+        assert_eq!(settings.view_font_size, 14);
+        assert!(settings.edit_font_family.is_empty());
+        assert_eq!(settings.edit_font_size, 14);
+        assert_eq!(settings.code_font_family, vec!["Menlo"]);
+        assert_eq!(settings.ui_font_family, vec!["Arial"]);
         assert_eq!(settings.ui_font_size, 0);
-        assert_eq!(settings.ui_font_family, "");
         assert_eq!(settings.language, "en");
         assert_eq!(settings.line_numbers, "absolute");
         assert!(!settings.show_line_numbers);
@@ -527,6 +659,17 @@ mod tests {
         std::fs::write(&path, "{}").unwrap();
         assert!(read_settings_file(&path).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn font_lists_read_one_name_or_many() {
+        let one: AppSettings =
+            serde_json::from_str(r#"{"codeFontFamily":"Menlo"}"#).unwrap();
+        assert_eq!(one.code_font_family, vec!["Menlo"]);
+
+        let many: AppSettings =
+            serde_json::from_str(r#"{"codeFontFamily":["Menlo","Courier"]}"#).unwrap();
+        assert_eq!(many.code_font_family, vec!["Menlo", "Courier"]);
     }
 
     #[test]

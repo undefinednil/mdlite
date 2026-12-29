@@ -9,6 +9,8 @@ interface Props {
   rootApi: RootApi
   content: string
   changeTick: number
+  fontFamily: string
+  fontSize: string
   initialScrollRatio?: number
   findOpen: boolean
   findQuery: string
@@ -37,6 +39,8 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
     rootApi,
     content,
     changeTick,
+    fontFamily,
+    fontSize,
     initialScrollRatio = 0,
     findOpen,
     findQuery,
@@ -51,7 +55,10 @@ export const HtmlView = forwardRef<HtmlViewHandle, Props>(function HtmlView(
   const scrollTopRef = useRef(0)
   const [loaded, setLoaded] = useState(false)
   const url = rootApi.htmlUrl(path)
-  const srcDoc = useMemo(() => htmlDocument(content, htmlBaseUrl(url)), [content, url])
+  const srcDoc = useMemo(
+    () => htmlDocument(content, htmlBaseUrl(url), { family: fontFamily, size: fontSize }),
+    [content, url, fontFamily, fontSize],
+  )
   const onFindResultRef = useRef(onFindResult)
   onFindResultRef.current = onFindResult
   const onNavigateRef = useRef(onNavigate)

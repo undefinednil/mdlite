@@ -258,17 +258,43 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 }
 
+/** The reading font the preview starts from. */
+export interface HtmlFont {
+  /** A resolved CSS font-family value. */
+  family: string
+  /** A CSS length such as "15.5px"; an empty string leaves the page default. */
+  size: string
+}
+
+const FONT_SIZE = /^\d+(?:\.\d+)?px$/
+
+/**
+ * The preview's default font. It sits before the page's own styles, so a page
+ * that declares its own font keeps it, and a plain page follows the reading
+ * settings.
+ */
+export function htmlFontStyle(font: HtmlFont | undefined): string {
+  if (!font) return ''
+  const family = font.family.trim()
+  const size = font.size.trim()
+  const rules = [
+    family && !family.includes('<') ? `font-family:${family};` : '',
+    FONT_SIZE.test(size) ? `font-size:${size};` : '',
+  ].join('')
+  return rules ? `<style data-mdlite-font>html,body{${rules}}</style>` : ''
+}
+
 /**
  * Builds the srcdoc for the HTML preview. The base keeps relative assets
  * working when the document is no longer loaded from its asset URL, and the
  * injected script forwards scroll commands in and key events out.
  */
-export function htmlDocument(content: string, baseUrl: string): string {
-  const base = `<base href="${escapeAttribute(baseUrl)}">`
+export function htmlDocument(content: string, baseUrl: string, font?: HtmlFont): string {
+  const head = `<base href="${escapeAttribute(baseUrl)}">${htmlFontStyle(font)}`
   const doctype = content.match(/^\s*<!doctype[^>]*>/i)
   const withBase = doctype
-    ? content.slice(0, doctype[0].length) + base + content.slice(doctype[0].length)
-    : base + content
+    ? content.slice(0, doctype[0].length) + head + content.slice(doctype[0].length)
+    : head + content
 
   const lower = withBase.toLowerCase()
   const bodyEnd = lower.lastIndexOf('</body>')

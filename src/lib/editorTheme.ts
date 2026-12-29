@@ -6,12 +6,12 @@ export const editorTheme = EditorView.theme(
       height: '100%',
       backgroundColor: '#ffffff',
       color: '#24292f',
-      fontSize: 'var(--text-size, 15px)',
+      fontSize: 'var(--edit-size, 15px)',
     },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
       fontFamily:
-        "var(--text-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
+        "var(--edit-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
       lineHeight: '1.75',
       padding: '34px 0 140px',
       justifyContent: 'center',
@@ -52,7 +52,7 @@ export const editorTheme = EditorView.theme(
     '.cm-vim-panel': {
       padding: '6px 12px',
       fontFamily:
-        "var(--text-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
+        "var(--edit-font, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace)",
       color: 'var(--fg-muted)',
       minHeight: '32px',
       alignItems: 'center',

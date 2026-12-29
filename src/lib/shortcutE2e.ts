@@ -2847,16 +2847,32 @@ export async function runShortcutChecks(): Promise<ShortcutCheck[]> {
       vimEnabled: false,
       language: 'ja',
       showLineNumbers: false,
-      fontSize: 14,
-      fontFamily: 'Georgia',
-      codeFontFamily: 'Menlo',
+      viewFontSize: 14,
+      viewFontFamily: ['Georgia', 'Menlo'],
+      editFontSize: 16,
+      editFontFamily: ['Menlo'],
+      codeFontFamily: ['Menlo'],
+      uiFontSize: 15,
+      uiFontFamily: ['Georgia'],
     })
     await rootApi.save(probe, text, 0, 0, contentHash(text), true)
     const imported = await api.importSettingsFile(rootApi.absolutePath(probe))
     if (imported.language !== 'ja') throw new Error(`language became ${imported.language}`)
-    if (imported.fontSize !== 14) throw new Error(`font size became ${imported.fontSize}`)
-    if (imported.fontFamily !== 'Georgia') throw new Error('font family did not survive')
-    if (imported.codeFontFamily !== 'Menlo') throw new Error('code font family did not survive')
+    if (imported.viewFontSize !== 14) throw new Error(`reading size became ${imported.viewFontSize}`)
+    if (imported.viewFontFamily.join(',') !== 'Georgia,Menlo') {
+      throw new Error('reading font list did not survive')
+    }
+    if (imported.editFontSize !== 16) throw new Error(`editor size became ${imported.editFontSize}`)
+    if (imported.editFontFamily.join(',') !== 'Menlo') {
+      throw new Error('editor font list did not survive')
+    }
+    if (imported.codeFontFamily.join(',') !== 'Menlo') {
+      throw new Error('code font list did not survive')
+    }
+    if (imported.uiFontSize !== 15) throw new Error(`interface size became ${imported.uiFontSize}`)
+    if (imported.uiFontFamily.join(',') !== 'Georgia') {
+      throw new Error('interface font list did not survive')
+    }
     if (imported.showLineNumbers) throw new Error('show line numbers did not survive')
     return 'settings import read and validated a JSON file'
   })
