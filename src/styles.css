@@ -16,6 +16,11 @@
   --sidebar-width: 296px;
   --main-width: 80%;
   --mono: 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
+  /* Set by App.tsx from the Interface font and size settings. */
+  --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ui-scale: 1;
+  /* The built-in reading stack, used when the Text font setting is Default. */
+  --reading-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 * {
@@ -32,8 +37,8 @@ body,
 body {
   background: var(--bg);
   color: var(--fg);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
+  font-family: var(--ui-font);
+  font-size: calc(14px * var(--ui-scale));
   -webkit-font-smoothing: antialiased;
 }
 
@@ -44,7 +49,7 @@ button {
 }
 
 .material-symbols-rounded {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-scale));
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
   line-height: 1;
   user-select: none;
@@ -127,7 +132,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -192,7 +197,7 @@ button {
   border-radius: 6px;
   color: var(--fg);
   padding: 6px 9px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   outline: none;
 }
 
@@ -216,7 +221,7 @@ button {
 
 .tree-filter-input.mono {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .filter-mode {
@@ -226,7 +231,7 @@ button {
   border-radius: 6px;
   background: #ffffff;
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   font-family: var(--mono);
 }
 
@@ -245,7 +250,7 @@ button {
 }
 
 .filter-toggle .material-symbols-rounded {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-scale));
 }
 
 .tree-more {
@@ -263,7 +268,7 @@ button {
 }
 
 .more-label {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--fg-muted);
@@ -279,7 +284,7 @@ button {
   border: 0;
   background: transparent;
   color: var(--accent);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   padding: 2px 0;
   text-decoration: underline;
 }
@@ -289,7 +294,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--fg-dim);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   padding: 3px 4px;
   outline: none;
 }
@@ -305,7 +310,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   padding: 2px 8px;
   line-height: 1.5;
   display: inline-flex;
@@ -314,7 +319,7 @@ button {
 }
 
 .chip .material-symbols-rounded {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-scale));
 }
 
 .chip:hover {
@@ -329,7 +334,7 @@ button {
 }
 
 .chip.small {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   padding: 1px 7px;
 }
 
@@ -362,7 +367,7 @@ button {
   padding: 4px 10px;
   border-top: 1px solid var(--border);
   background: var(--panel-alt);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   color: var(--fg-muted);
   flex: none;
   overflow: hidden;
@@ -385,7 +390,7 @@ button {
 }
 
 .tree-chip-icon {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   color: var(--fg-muted);
   flex: none;
 }
@@ -412,7 +417,7 @@ button {
 }
 
 .tree-clip-mode {
-  font-size: 9.5px;
+  font-size: calc(9.5px * var(--ui-scale));
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -458,7 +463,7 @@ button {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: var(--fg-dim);
   cursor: pointer;
   white-space: nowrap;
@@ -533,17 +538,17 @@ button {
 }
 
 .tree-twisty .material-symbols-rounded {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
 }
 
 .tree-icon {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
 }
 
 .tree-empty {
   padding: 20px 14px;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .context-menu {
@@ -570,13 +575,13 @@ button {
   border-radius: 5px;
   background: transparent;
   color: var(--fg-dim);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   text-align: left;
   white-space: nowrap;
 }
 
 .context-menu button .material-symbols-rounded {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -666,7 +671,7 @@ button {
 }
 
 .head-icon {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
   color: var(--fg-muted);
   flex: none;
 }
@@ -729,7 +734,7 @@ button {
   background: none;
   padding: 0;
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: inherit;
   cursor: pointer;
 }
@@ -769,11 +774,11 @@ button {
 }
 
 .main-tab-close .material-symbols-rounded {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-scale));
 }
 
 .crumb {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: var(--fg-dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -785,7 +790,7 @@ button {
 }
 
 .scratch-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: #92400e;
@@ -797,7 +802,7 @@ button {
 }
 
 .kind-badge {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--fg-muted);
@@ -808,7 +813,7 @@ button {
 }
 
 .vim-badge {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   font-weight: 600;
   color: #0f766e;
   background: #ecfdf5;
@@ -831,12 +836,12 @@ button {
 }
 
 .saved-flash {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: #15803d;
 }
 
 .meta {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -848,7 +853,7 @@ button {
   background: #fff7ed;
   border-bottom: 1px solid #fed7aa;
   color: #9a3412;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   flex: none;
 }
 
@@ -863,7 +868,7 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   color: var(--fg);
   text-decoration: none;
   display: inline-flex;
@@ -873,7 +878,7 @@ button {
 }
 
 .btn .material-symbols-rounded {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
 }
 
 .btn:hover {
@@ -969,7 +974,7 @@ button {
 }
 
 .find-bar-icon {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -982,7 +987,7 @@ button {
 .find-bar-count {
   min-width: 52px;
   text-align: right;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1021,14 +1026,14 @@ button {
 
 .welcome h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--ui-scale));
   font-weight: 600;
 }
 
 .welcome p {
   margin: 0;
   max-width: 360px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   line-height: 1.5;
 }
 
@@ -1040,12 +1045,12 @@ button {
 
 .welcome-actions .btn {
   padding: 7px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
 }
 
 .tree-placeholder {
   padding: 18px 14px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .editor-host {
@@ -1096,14 +1101,14 @@ button {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: #ffffff;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   font-weight: 600;
   box-shadow: 0 8px 22px #2563eb40;
   transition: transform 0.12s ease, background 0.12s ease;
 }
 
 .floating-toggle .material-symbols-rounded {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-scale));
 }
 
 .floating-toggle:hover {
@@ -1215,7 +1220,7 @@ button {
   color: #b91c1c;
   padding: 9px 16px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   z-index: 60;
   box-shadow: 0 8px 20px #0000001a;
 }
@@ -1254,7 +1259,7 @@ button {
 }
 
 .palette-title {
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--fg-muted);
@@ -1267,7 +1272,7 @@ button {
   border-bottom: 1px solid var(--border);
   padding: 14px 16px;
   color: var(--fg);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-scale));
   outline: none;
 }
 
@@ -1281,7 +1286,7 @@ button {
   align-items: center;
   gap: 8px;
   padding: 7px 16px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   color: var(--fg-dim);
   cursor: pointer;
   white-space: nowrap;
@@ -1290,7 +1295,7 @@ button {
 }
 
 .palette-icon {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
 }
 
 .palette-item.active {
@@ -1305,7 +1310,7 @@ button {
 
 .palette-file {
   padding: 10px 16px 4px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
   letter-spacing: 0.02em;
 }
@@ -1314,7 +1319,7 @@ button {
   display: flex;
   gap: 12px;
   padding: 5px 16px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: var(--fg-dim);
   cursor: pointer;
   font-family: var(--mono);
@@ -1342,7 +1347,7 @@ button {
 .palette-empty {
   padding: 22px 16px;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .palette-empty.error {
@@ -1352,7 +1357,7 @@ button {
 .palette-note {
   padding: 8px 16px;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .palette-foot {
@@ -1361,7 +1366,7 @@ button {
   padding: 8px 16px;
   border-top: 1px solid var(--border);
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   background: var(--panel);
 }
 
@@ -1396,7 +1401,7 @@ button {
   background: transparent;
   padding: 3px 6px;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   color: var(--fg-dim);
 }
 
@@ -1411,12 +1416,12 @@ button {
 }
 
 .crumb-icon {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
 .folder-summary {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
   margin-bottom: 14px;
 }
@@ -1424,13 +1429,13 @@ button {
 .file-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   table-layout: fixed;
 }
 
 .file-table thead th {
   text-align: left;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: var(--fg-muted);
@@ -1451,7 +1456,7 @@ button {
 }
 
 .sort-mark {
-  font-size: 8px;
+  font-size: calc(8px * var(--ui-scale));
   margin-left: 4px;
 }
 
@@ -1496,7 +1501,7 @@ button {
 }
 
 .file-icon {
-  font-size: 19px;
+  font-size: calc(19px * var(--ui-scale));
 }
 
 .is-dir .file-name {
@@ -1508,7 +1513,7 @@ button {
 .file-table tbody td.col-size,
 .file-table tbody td.col-time {
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   padding: 0 10px;
 }
 
@@ -1519,7 +1524,7 @@ button {
 .empty-row {
   padding: 28px 10px !important;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .media-view {
@@ -1590,7 +1595,7 @@ button {
   background: none;
   color: var(--fg-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   cursor: pointer;
 }
 
@@ -1717,7 +1722,7 @@ button {
   gap: 6px;
   padding: 80px 24px;
   color: var(--fg-dim);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   text-align: center;
 }
 
@@ -1727,7 +1732,7 @@ button {
 
 .pdf-message-icon {
   color: var(--fg-muted);
-  font-size: 34px;
+  font-size: calc(34px * var(--ui-scale));
 }
 
 .binary-card {
@@ -1742,17 +1747,17 @@ button {
 }
 
 .binary-icon {
-  font-size: 44px;
+  font-size: calc(44px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
 .binary-name {
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-scale));
   font-weight: 600;
 }
 
 .binary-meta {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: var(--fg-muted);
   margin-bottom: 8px;
 }
@@ -1768,7 +1773,7 @@ button {
   margin: 0 auto;
   padding: 44px 48px 140px;
   line-height: 1.7;
-  font-family: var(--text-font, inherit);
+  font-family: var(--text-font, var(--reading-font));
   font-size: var(--text-size, 15.5px);
   color: #24292f;
 }
@@ -1953,7 +1958,8 @@ button {
   width: 100%;
   max-width: 100%;
   margin: 1.2em 0;
-  font-size: 13.5px;
+  /* 0.87em keeps the 13.5px default and follows the Text size setting. */
+  font-size: 0.87em;
 }
 
 .markdown table.resizable-table {
@@ -2252,12 +2258,12 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: 0 16px 40px #1f232826;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-scale));
   color: var(--fg);
 }
 
 .drop-card .material-symbols-rounded {
-  font-size: 26px;
+  font-size: calc(26px * var(--ui-scale));
   color: var(--accent);
 }
 
@@ -2274,7 +2280,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 3px 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   color: var(--fg-dim);
   font-family: var(--mono);
 }
@@ -2286,7 +2292,7 @@ button {
 
 .range-sep {
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .settings {
@@ -2310,7 +2316,7 @@ button {
 
 .settings-nav-title {
   padding: 0 10px 8px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--fg-muted);
@@ -2325,13 +2331,13 @@ button {
   border-radius: 7px;
   padding: 8px 10px;
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   color: var(--fg-dim);
   text-align: left;
 }
 
 .settings-nav-item .material-symbols-rounded {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -2356,7 +2362,7 @@ button {
   border-radius: 999px;
   background: var(--bg);
   color: var(--fg-muted);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
 }
 
 .settings-panel {
@@ -2373,14 +2379,14 @@ button {
 
 .settings-head h1 {
   margin: 0 0 6px;
-  font-size: 23px;
+  font-size: calc(23px * var(--ui-scale));
   letter-spacing: -0.01em;
 }
 
 .settings-sub {
   margin: 0;
   color: var(--fg-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
 }
 
 .settings-section {
@@ -2389,7 +2395,7 @@ button {
 
 .settings-section-title {
   margin: 0 0 10px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--fg-muted);
@@ -2417,7 +2423,7 @@ button {
 }
 
 .setting-title {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -2425,7 +2431,7 @@ button {
   margin: 4px 0 0;
   max-width: 62ch;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   line-height: 1.6;
 }
 
@@ -2502,7 +2508,7 @@ button {
   border-radius: 6px;
   padding: 5px 12px;
   background: transparent;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -2557,7 +2563,7 @@ button {
 
 .remap-arrow {
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .settings-vim-fields {
@@ -2581,7 +2587,7 @@ button {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   line-height: 1.6;
   outline: none;
 }
@@ -2594,7 +2600,7 @@ button {
 .settings-counter {
   align-self: flex-end;
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .vim-stats {
@@ -2616,7 +2622,7 @@ button {
 }
 
 .vim-stats dt {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: var(--fg-muted);
@@ -2627,7 +2633,7 @@ button {
   overflow: hidden;
   color: var(--fg);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2676,17 +2682,17 @@ button {
 }
 
 .shortcut-label {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
 }
 
 .shortcut-hint {
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .shortcut-warning {
   color: #b45309;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .shortcut-keys {
@@ -2703,7 +2709,7 @@ button {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .key-button:hover {
@@ -2730,7 +2736,7 @@ kbd {
   border-radius: 4px;
   background: #f2f4f7;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ui-scale));
 }
 
 .root-list {
@@ -2758,7 +2764,7 @@ kbd {
 }
 
 .root-icon {
-  font-size: 22px;
+  font-size: calc(22px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -2772,7 +2778,7 @@ kbd {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -2783,7 +2789,7 @@ kbd {
 }
 
 .root-path {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
   font-family: var(--mono);
   overflow: hidden;
@@ -2792,7 +2798,7 @@ kbd {
 }
 
 .root-active-badge {
-  font-size: 9.5px;
+  font-size: calc(9.5px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: #166534;
@@ -2809,7 +2815,7 @@ kbd {
 }
 
 .root-unavailable-badge {
-  font-size: 9.5px;
+  font-size: calc(9.5px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: #991b1b;
@@ -2826,12 +2832,12 @@ kbd {
   gap: 5px;
   margin-top: 5px;
   color: var(--danger);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.4;
 }
 
 .root-warning .material-symbols-rounded {
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-scale));
   flex: none;
 }
 
@@ -2845,7 +2851,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   color: var(--fg-muted);
   cursor: pointer;
 }
@@ -2872,14 +2878,14 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 7px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   color: var(--fg);
   outline: none;
 }
 
 .text-input.mono {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .text-input:focus {
@@ -2909,13 +2915,13 @@ kbd {
 .settings-error {
   margin-top: 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .settings-note {
   margin-top: 12px;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.6;
 }
 
@@ -2925,7 +2931,7 @@ kbd {
   border-radius: 4px;
   padding: 0 4px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .settings-about {
@@ -2933,7 +2939,7 @@ kbd {
   grid-template-columns: 110px minmax(0, 1fr);
   gap: 8px 14px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .settings-about dt {
@@ -2943,7 +2949,7 @@ kbd {
 .settings-about dd {
   margin: 0;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   word-break: break-all;
 }
 
@@ -2982,12 +2988,12 @@ kbd {
   border: 1px solid var(--border);
   background: var(--panel);
   color: var(--fg-muted);
-  font-size: 30px;
+  font-size: calc(30px * var(--ui-scale));
 }
 
 .not-found h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--ui-scale));
   font-weight: 650;
   color: var(--fg);
 }
@@ -2995,12 +3001,12 @@ kbd {
 .not-found p {
   margin: 0;
   max-width: 520px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
 }
 
 .not-found-path {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
@@ -3056,7 +3062,7 @@ kbd {
 }
 
 .dialog-message {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui-scale));
   line-height: 1.6;
   color: var(--fg);
 }
@@ -3082,7 +3088,7 @@ kbd {
   background: transparent;
   padding: 7px 12px;
   color: var(--fg-dim);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   text-align: left;
 }
 
@@ -3094,7 +3100,7 @@ kbd {
 
 .folder-choice-icon {
   color: var(--fg-muted);
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
 }
 
 .folder-choice-name {
@@ -3107,7 +3113,7 @@ kbd {
   overflow: hidden;
   color: var(--fg-muted);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3115,7 +3121,7 @@ kbd {
 .folder-picker-empty {
   padding: 16px 12px;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 
@@ -3146,7 +3152,7 @@ kbd {
 .bundle-sub {
   margin: 0;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .bundle-all {
@@ -3154,7 +3160,7 @@ kbd {
   align-items: center;
   gap: 6px;
   color: var(--fg-dim);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   white-space: nowrap;
 }
 
@@ -3174,7 +3180,7 @@ kbd {
   border-radius: 6px;
   padding: 5px 8px;
   color: var(--fg-dim);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .bundle-row:hover {
@@ -3193,14 +3199,14 @@ kbd {
 
 .bundle-size {
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   white-space: nowrap;
 }
 
 .bundle-note {
   margin: 0;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   line-height: 1.5;
 }
 
@@ -3220,7 +3226,7 @@ kbd {
 }
 
 .cycle-hint {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale));
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--fg-muted);
@@ -3238,7 +3244,7 @@ kbd {
   text-align: left;
   padding: 7px 10px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   color: var(--fg-dim);
   cursor: pointer;
 }
@@ -3254,7 +3260,7 @@ kbd {
 }
 
 .cycle-icon {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -3265,7 +3271,7 @@ kbd {
 
 .cycle-dir {
   margin-left: auto;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
   color: var(--fg-muted);
   font-family: var(--mono);
   white-space: nowrap;
@@ -3298,12 +3304,12 @@ kbd {
 
 .trash-head h1 {
   margin: 0 0 4px;
-  font-size: 20px;
+  font-size: calc(20px * var(--ui-scale));
 }
 
 .trash-head p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
 }
 
 .trash-list {
@@ -3328,7 +3334,7 @@ kbd {
 }
 
 .trash-icon {
-  font-size: 19px;
+  font-size: calc(19px * var(--ui-scale));
   color: var(--fg-muted);
 }
 
@@ -3340,19 +3346,19 @@ kbd {
 }
 
 .trash-name {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale));
   font-weight: 550;
 }
 
 .trash-path {
   color: var(--fg-muted);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale));
 }
 
 .trash-meta {
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
   white-space: nowrap;
 }
 
@@ -3363,7 +3369,7 @@ kbd {
 
 .btn.small {
   padding: 3px 8px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui-scale));
 }
 
 .trash-empty {
@@ -3375,7 +3381,7 @@ kbd {
 }
 
 .trash-empty .material-symbols-rounded {
-  font-size: 22px;
+  font-size: calc(22px * var(--ui-scale));
 }
 
 .tree-sort:focus-visible {
@@ -3412,7 +3418,7 @@ kbd {
   gap: 6px;
   flex: none;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .setting-number input {
@@ -3442,7 +3448,7 @@ kbd {
   display: block;
   margin-top: 4px;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
 }
 
 .pdf-export-row {
@@ -3453,7 +3459,7 @@ kbd {
 }
 
 .pdf-export-label {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui-scale));
   font-weight: 600;
 }
 
@@ -3464,7 +3470,7 @@ kbd {
 .pdf-export-hint {
   margin: 0;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
   line-height: 1.6;
 }
 

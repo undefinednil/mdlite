@@ -20,6 +20,8 @@ const MIN_DIAGRAM_HEIGHT: u32 = 20;
 const MAX_DIAGRAM_HEIGHT: u32 = 100;
 const MIN_FONT_SIZE: u32 = 8;
 const MAX_FONT_SIZE: u32 = 48;
+const MIN_UI_FONT_SIZE: u32 = 11;
+const MAX_UI_FONT_SIZE: u32 = 18;
 const MAX_FONT_FAMILY_CHARS: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +67,8 @@ pub struct AppSettings {
     pub font_family: String,
     pub code_font_family: String,
     pub font_size: u32,
+    pub ui_font_family: String,
+    pub ui_font_size: u32,
     pub tabs_enabled: bool,
     pub tab_limit: bool,
     pub shortcuts: BTreeMap<String, String>,
@@ -102,6 +106,8 @@ impl Default for AppSettings {
             font_family: String::new(),
             code_font_family: String::new(),
             font_size: 0,
+            ui_font_family: String::new(),
+            ui_font_size: 0,
             tabs_enabled: true,
             tab_limit: false,
             shortcuts: BTreeMap::new(),
@@ -215,6 +221,15 @@ impl AppSettings {
         if self.font_size != 0 && !(MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&self.font_size) {
             self.font_size = 0;
         }
+        self.ui_font_family = self.ui_font_family.trim().to_string();
+        if self.ui_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            self.ui_font_family = String::new();
+        }
+        if self.ui_font_size != 0
+            && !(MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE).contains(&self.ui_font_size)
+        {
+            self.ui_font_size = 0;
+        }
         self.vim_remaps = trim_remaps(self.vim_remaps);
 
         let mut kept = BTreeMap::new();
@@ -278,6 +293,16 @@ impl AppSettings {
         }
         if self.code_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
             return Err(ApiError::bad_request("code font family is too long"));
+        }
+        if self.ui_font_size != 0
+            && !(MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE).contains(&self.ui_font_size)
+        {
+            return Err(ApiError::bad_request(
+                "interface font size must be 0 or between 11 and 18",
+            ));
+        }
+        if self.ui_font_family.chars().count() > MAX_FONT_FAMILY_CHARS {
+            return Err(ApiError::bad_request("interface font family is too long"));
         }
 
         if self.vim_remaps.len() > MAX_REMAPS {
@@ -373,6 +398,8 @@ mod tests {
         assert_eq!(settings.font_family, "");
         assert_eq!(settings.code_font_family, "");
         assert_eq!(settings.font_size, 0);
+        assert_eq!(settings.ui_font_family, "");
+        assert_eq!(settings.ui_font_size, 0);
         assert!(settings.vim_remaps.is_empty());
         assert!(settings.shortcuts.is_empty());
     }
@@ -403,6 +430,8 @@ mod tests {
         settings.scroll_off = 999;
         settings.font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
         settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
+        settings.ui_font_family = "  x  ".into();
+        settings.ui_font_size = 99;
         let repaired = settings.repair();
         assert_eq!(repaired.main_width, 100);
         assert_eq!(repaired.sidebar_width, MAX_SIDEBAR_WIDTH);
@@ -412,6 +441,8 @@ mod tests {
         assert_eq!(repaired.scroll_off, 50);
         assert_eq!(repaired.font_family, "");
         assert_eq!(repaired.code_font_family, "");
+        assert_eq!(repaired.ui_font_family, "x");
+        assert_eq!(repaired.ui_font_size, 0);
 
         let mut settings = AppSettings::default();
         settings.tab_size = 0;
@@ -444,6 +475,22 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.code_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
         assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.ui_font_size = MAX_UI_FONT_SIZE + 1;
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.ui_font_size = MIN_UI_FONT_SIZE - 1;
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.ui_font_family = "x".repeat(MAX_FONT_FAMILY_CHARS + 1);
+        assert!(settings.sanitize().is_err());
+
+        let mut settings = AppSettings::default();
+        settings.ui_font_size = MAX_UI_FONT_SIZE;
+        assert!(settings.sanitize().is_ok());
     }
 
     #[test]
@@ -464,12 +511,14 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"vimEnabled":true,"fontSize":99,"language":"fr","lineNumbers":"off"}"#,
+            r#"{"vimEnabled":true,"fontSize":99,"uiFontSize":99,"uiFontFamily":"   ","language":"fr","lineNumbers":"off"}"#,
         )
         .unwrap();
         let settings = read_settings_file(&path).unwrap();
         assert!(settings.vim_enabled);
         assert_eq!(settings.font_size, 0);
+        assert_eq!(settings.ui_font_size, 0);
+        assert_eq!(settings.ui_font_family, "");
         assert_eq!(settings.language, "en");
         assert_eq!(settings.line_numbers, "absolute");
         assert!(!settings.show_line_numbers);

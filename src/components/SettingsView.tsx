@@ -4,7 +4,7 @@ import type { AbsPath, AppSettings, FontInfo, RootEntry, VimRemap } from '../../
 import { api } from '../api'
 import { askConfirm, isDialogOpen } from '../lib/dialogs'
 import { LOCALES, t } from '../lib/i18n'
-import { clampTextSize, monospaceFontNames } from '../lib/textFont'
+import { clampTextSize, clampUiTextSize, monospaceFontNames } from '../lib/textFont'
 import {
   SHORTCUT_BY_ID,
   SHORTCUT_COMMANDS,
@@ -48,7 +48,7 @@ const TABS: { key: Tab; label: string; icon: string; title: string; subtitle: st
     label: 'General',
     icon: 'palette',
     title: 'General',
-    subtitle: 'Language, the text font and your settings file.',
+    subtitle: 'Language, the interface and reading text, and your settings file.',
   },
   {
     key: 'roots',
@@ -93,6 +93,7 @@ const LINE_NUMBER_MODES = [
 ] as const
 
 const TEXT_SIZES = [8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 36, 40, 48]
+const UI_TEXT_SIZES = [11, 12, 13, 14, 15, 16, 17, 18]
 
 const REMAP_PLACEHOLDER = 'dd'
 
@@ -501,6 +502,64 @@ export function SettingsView({
                     </button>
                   ))}
                 </div>
+              </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2 className="settings-section-title">{t('Interface text')}</h2>
+              <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Interface font')}</div>
+                  <p className="setting-help">
+                    {t('Used by the sidebar, menus, dialogs and settings. Only fonts installed on this machine are listed.')}
+                  </p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Interface font')}
+                  value={draft.uiFontFamily ?? ''}
+                  onChange={(event) =>
+                    update((current) => ({ ...current, uiFontFamily: event.target.value }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {(draft.uiFontFamily ?? '') && !fontFamilies.includes(draft.uiFontFamily) ? (
+                    <option value={draft.uiFontFamily}>{draft.uiFontFamily}</option>
+                  ) : null}
+                  {fontFamilies.map((font) => (
+                    <option key={font} value={font}>
+                      {font}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">{t('Interface text size')}</div>
+                  <p className="setting-help">
+                    {t('Scales the sidebar, menus, dialogs and settings. The reading view and the editor keep their own Text size setting.')}
+                  </p>
+                </div>
+                <select
+                  className="text-input setting-select"
+                  aria-label={t('Interface text size')}
+                  value={clampUiTextSize(draft.uiFontSize ?? 0) || ''}
+                  onChange={(event) =>
+                    update((current) => ({
+                      ...current,
+                      uiFontSize: clampUiTextSize(Number(event.target.value)),
+                    }))
+                  }
+                >
+                  <option value="">{t('Default')}</option>
+                  {UI_TEXT_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}px
+                    </option>
+                  ))}
+                </select>
               </div>
               </div>
             </section>

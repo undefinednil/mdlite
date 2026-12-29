@@ -578,7 +578,8 @@ mod tests {
         assert_eq!(config.settings.language, "en");
         assert_eq!(config.settings.font_family, "");
         assert_eq!(config.settings.code_font_family, "");
-        assert!(config.settings.vim_delete_to_blackhole);
+        assert_eq!(config.settings.ui_font_family, "");
+        assert_eq!(config.settings.ui_font_size, 0);        assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
         assert!(config.settings.shortcuts.is_empty());
         assert_eq!(config.settings.diagram_max_height, 80);
@@ -607,6 +608,8 @@ mod tests {
         assert_eq!(config.settings.language, "en");
         assert_eq!(config.settings.font_size, 0);
         assert_eq!(config.settings.code_font_family, "");
+        assert_eq!(config.settings.ui_font_family, "");
+        assert_eq!(config.settings.ui_font_size, 0);
         assert!(config.settings.vim_delete_to_blackhole);
         assert!(config.settings.vim_use_system_clipboard);
         assert_eq!(config.settings.sidebar_width, 296);
@@ -656,6 +659,8 @@ mod tests {
         assert!(raw.contains("\"lineNumbers\""));
         assert!(raw.contains("\"wordWrap\""));
         assert!(raw.contains("\"codeFontFamily\""));
+        assert!(raw.contains("\"uiFontFamily\""));
+        assert!(raw.contains("\"uiFontSize\""));
         assert!(raw.contains("\"pdfThumbnails\""));
         assert!(raw.contains("\"settings\""));
         let loaded: Config = serde_json::from_str(&raw).unwrap();
@@ -722,6 +727,8 @@ mod tests {
         settings.line_numbers = "Elsewhere".into();
         settings.tab_size = 0;
         settings.indent_width = 99;
+        settings.ui_font_family = "  Georgia  ".into();
+        settings.ui_font_size = 30;
         let config = Config {
             roots: vec![RootEntry {
                 id: "a".into(),
@@ -737,6 +744,8 @@ mod tests {
         assert_eq!(normalized.settings.line_numbers, "absolute");
         assert_eq!(normalized.settings.tab_size, 1);
         assert_eq!(normalized.settings.indent_width, 8);
+        assert_eq!(normalized.settings.ui_font_family, "Georgia");
+        assert_eq!(normalized.settings.ui_font_size, 0);
     }
 
     #[test]

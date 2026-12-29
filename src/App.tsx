@@ -20,7 +20,7 @@ import { DialogHost } from './components/DialogHost'
 import { FindBar } from './components/FindBar'
 import { PenOverlay } from './components/PenOverlay'
 import { defaultAppSettings } from './lib/settings'
-import { clampTextSize, fontFamilyValue } from './lib/textFont'
+import { clampTextSize, fontFamilyValue, uiTextVars } from './lib/textFont'
 import { setLocale, t } from './lib/i18n'
 import { onClipboardFailure, readClipboardText, setClipboardPlatform, writeClipboardHtml, writeClipboardText } from './lib/clipboard'
 import { askConfirm, askFolder, askPrompt, askSave, isDialogOpen } from './lib/dialogs'
@@ -353,6 +353,17 @@ export default function App() {
   settingsRef.current = settings
   const settingsSeqRef = useRef(0)
   const settingsFlushRef = useRef<(() => void) | null>(null)
+
+  // The interface scale and font sit on the document root so portaled menus
+  // read them too.
+  useEffect(() => {
+    const root = document.documentElement
+    const vars = uiTextVars(settings.uiFontFamily ?? '', settings.uiFontSize ?? 0)
+    for (const [name, value] of Object.entries(vars)) {
+      if (value) root.style.setProperty(name, value)
+      else root.style.removeProperty(name)
+    }
+  }, [settings.uiFontFamily, settings.uiFontSize])
 
   const availableRootIds = useMemo(
     () => activeRootIds.filter((id) => !unavailableRootIds.has(id)),

@@ -117,6 +117,8 @@ export interface AppSettings {
   fontFamily: string
   codeFontFamily: string
   fontSize: number
+  uiFontFamily: string
+  uiFontSize: number
   tabsEnabled: boolean
   tabLimit: boolean
   shortcuts: Record<string, string>

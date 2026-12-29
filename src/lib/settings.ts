@@ -30,6 +30,8 @@ export const defaultAppSettings: AppSettings = {
   fontFamily: '',
   codeFontFamily: '',
   fontSize: 0,
+  uiFontFamily: '',
+  uiFontSize: 0,
   tabsEnabled: true,
   tabLimit: false,
   shortcuts: {},
