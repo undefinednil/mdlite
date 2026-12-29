@@ -2571,17 +2571,14 @@ button {
   min-width: 0;
 }
 
-.font-rank {
+.font-actions {
+  display: flex;
   flex: none;
-  width: 16px;
-  color: var(--fg-muted);
-  font-size: calc(11px * var(--ui-scale));
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+  gap: 4px;
 }
 
-.font-add {
-  align-self: flex-start;
+.font-list.multiple .font-actions {
+  min-width: 92px;
 }
 
 .setting-buttons {

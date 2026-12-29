@@ -12,14 +12,23 @@ test('a font family is quoted and its quotes and slashes escaped', () => {
   assert.equal(fontFamilyValue('Bad\nName'), '')
 })
 
-test('a font list keeps its order and appends the built-in stack', () => {
+test('a font list keeps its order and places the built-in stack', () => {
   assert.equal(fontFamilyListValue([], TEXT_FONT_STACK), '')
   assert.equal(
     fontFamilyListValue(['Georgia', 'Noto Sans JP'], TEXT_FONT_STACK),
     `"Georgia", "Noto Sans JP", ${TEXT_FONT_STACK}`,
   )
-  assert.equal(fontFamilyListValue(['', '  '], MONO_FONT_STACK), '')
-  assert.equal(fontFamilyListValue(['<Bad>', 'Menlo'], MONO_FONT_STACK), `"Menlo", ${MONO_FONT_STACK}`)
+  assert.equal(fontFamilyListValue([''], MONO_FONT_STACK), MONO_FONT_STACK)
+  assert.equal(
+    fontFamilyListValue(['', 'Georgia'], MONO_FONT_STACK),
+    `${MONO_FONT_STACK}, "Georgia"`,
+  )
+  assert.equal(
+    fontFamilyListValue(['Georgia', ''], MONO_FONT_STACK),
+    `"Georgia", ${MONO_FONT_STACK}`,
+  )
+  assert.equal(fontFamilyListValue(['<Bad>'], MONO_FONT_STACK), MONO_FONT_STACK)
+  assert.equal(fontFamilyListValue(['<Bad>', 'Menlo'], MONO_FONT_STACK), `${MONO_FONT_STACK}, "Menlo"`)
   assert.equal(fontFamilyListValue(['Menlo', 'Menlo'], MONO_FONT_STACK), `"Menlo", ${MONO_FONT_STACK}`)
 })
 

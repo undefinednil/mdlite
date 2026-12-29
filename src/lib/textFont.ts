@@ -34,15 +34,24 @@ export function fontFamilyValue(name: string): string {
 }
 
 /**
- * A CSS font-family list from the ordered names, with the built-in stack last.
+ * A CSS font-family list from the ordered names, with the built-in stack in
+ * the place of the first row while it shows Default and last otherwise.
  * An empty list returns '' so the stylesheet default applies.
  */
 export function fontFamilyListValue(names: readonly string[], fallback: string): string {
-  const quoted = names
-    .map(fontFamilyValue)
-    .filter((name, index, all) => name !== '' && all.indexOf(name) === index)
-  if (quoted.length === 0) return ''
-  return `${quoted.join(', ')}, ${fallback}`
+  if (names.length === 0) return ''
+  const parts: string[] = []
+  names.forEach((name, index) => {
+    const quoted = fontFamilyValue(name)
+    if (quoted) {
+      if (!parts.includes(quoted)) parts.push(quoted)
+    } else if (index === 0) {
+      parts.push(fallback)
+    }
+  })
+  if (parts.length === 0) parts.push(fallback)
+  if (!parts.includes(fallback)) parts.push(fallback)
+  return parts.join(', ')
 }
 
 /** Moves one list entry to another position and keeps the order stable. */

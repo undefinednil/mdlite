@@ -155,13 +155,20 @@ where
 }
 
 /// Trim each name, drop blanks, duplicates and names that cannot sit in a
-/// quoted CSS string, then cap the list.
+/// quoted CSS string, then cap the list. A blank first row stays as the
+/// built-in default when a later row holds a font.
 fn trim_font_list(list: Vec<String>) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
-    for name in list {
+    let mut leading_default = false;
+    for (index, name) in list.into_iter().enumerate() {
         let name = name.trim().to_string();
-        if name.is_empty()
-            || name.chars().count() > MAX_FONT_FAMILY_CHARS
+        if name.is_empty() {
+            if index == 0 {
+                leading_default = true;
+            }
+            continue;
+        }
+        if name.chars().count() > MAX_FONT_FAMILY_CHARS
             || name.chars().any(|ch| ch == '<' || ch.is_control())
         {
             continue;
@@ -170,9 +177,17 @@ fn trim_font_list(list: Vec<String>) -> Vec<String> {
             continue;
         }
         kept.push(name);
-        if kept.len() >= MAX_FONT_FAMILIES {
+        let limit = if leading_default {
+            MAX_FONT_FAMILIES - 1
+        } else {
+            MAX_FONT_FAMILIES
+        };
+        if kept.len() >= limit {
             break;
         }
+    }
+    if leading_default && !kept.is_empty() {
+        kept.insert(0, String::new());
     }
     kept
 }
@@ -619,6 +634,29 @@ mod tests {
         settings.edit_font_family = vec!["".into(), "Menlo".into()];
         settings.ui_font_size = MAX_UI_FONT_SIZE;
         assert!(settings.sanitize().is_ok());
+    }
+
+    #[test]
+    fn keeps_a_leading_default_row_in_a_font_list() {
+        let mut settings = AppSettings::default();
+        settings.view_font_family = vec!["  ".into(), "Georgia".into(), "Menlo".into()];
+        settings.edit_font_family = vec!["".into()];
+        settings.ui_font_family = vec!["".into(), "Arial".into()];
+        let repaired = settings.repair();
+        assert_eq!(repaired.view_font_family, vec!["", "Georgia", "Menlo"]);
+        assert!(repaired.edit_font_family.is_empty());
+        assert_eq!(repaired.ui_font_family, vec!["", "Arial"]);
+    }
+
+    #[test]
+    fn a_leading_default_counts_toward_the_font_cap() {
+        let mut settings = AppSettings::default();
+        settings.code_font_family = std::iter::once(String::new())
+            .chain((0..MAX_FONT_FAMILIES + 2).map(|index| format!("F{index}")))
+            .collect();
+        let repaired = settings.repair();
+        assert_eq!(repaired.code_font_family.len(), MAX_FONT_FAMILIES);
+        assert_eq!(repaired.code_font_family[0], "");
     }
 
     #[test]
